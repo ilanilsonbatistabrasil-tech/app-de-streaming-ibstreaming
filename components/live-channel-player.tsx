@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Maximize, MoreVertical, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { AudioLines, Captions, Gauge, Maximize, Monitor, MoreVertical, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 
 type Channel = { id: string; name: string; kids: boolean; stream_url: string | null }
 
@@ -331,32 +331,57 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
               <MoreVertical size={19} />
             </button>
             {settingsOpen && (
-              <div className="absolute bottom-12 right-0 z-30 w-64 space-y-3 rounded-xl border border-white/10 bg-[#171b1d] p-4 text-xs text-white shadow-2xl">
-                <p className="font-semibold text-white">Configurações</p>
-                <label className="block space-y-1.5"><span className="text-white/60">Áudio</span>
-                  <select value={activeAudio ? String(activeAudio.id) : (audioTracks[0] ? String(audioTracks[0].id) : '')} onChange={(event) => changeAudio(event.target.value)} disabled={audioTracks.length < 2} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2 disabled:opacity-70">
-                    {audioTracks.length ? audioTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{trackLabel(track,index)}</option>) : <option value="">Não disponível nesta fonte</option>}
-                  </select>
-                </label>
-                <label className="block space-y-1.5"><span className="text-white/60">Legendas</span>
-                  <select value={selectedTextId} onChange={(event) => changeText(event.target.value)} disabled={!textTracks.length} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2 disabled:opacity-70">
-                    <option value="">Desativadas / indisponíveis</option>
-                    {textTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{trackLabel(track,index)}</option>)}
-                  </select>
-                </label>
-                <label className="block space-y-1.5"><span className="text-white/60">Qualidade</span>
-                  <select defaultValue="auto" onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2">
-                    <option value="auto">Automática (recomendado)</option>
-                    {Array.from(new Map(qualityTracks.map((track)=>[track.height ?? track.id,track])).values()).map((track)=><option key={track.id} value={String(track.id)}>{track.height ? `${track.height}p` : `Faixa ${track.id}`}</option>)}
-                  </select>
-                </label>
-                <label className="block space-y-1.5"><span className="text-white/60">Velocidade</span>
-                  <select value={playbackRate} onChange={(event)=>{const value=event.target.value;setPlaybackRate(value);if(videoRef.current)videoRef.current.playbackRate=Number(value)}} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2">
-                    <option value="0.75">0,75x</option><option value="1">Normal</option><option value="1.25">1,25x</option><option value="1.5">1,5x</option><option value="2">2x</option>
-                  </select>
-                </label>
+              <div className="absolute bottom-12 right-0 z-40 w-[min(22rem,calc(100vw-2rem))] max-h-[min(75vh,34rem)] overflow-y-auto rounded-2xl border border-[#e6b85c]/20 bg-[#111516]/[.98] p-4 text-xs text-white shadow-[0_20px_60px_rgba(0,0,0,.65)] backdrop-blur-xl">
+                <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-3">
+                  <div>
+                    <p className="text-sm font-semibold text-white">Configurações do player</p>
+                    <p className="mt-1 text-[11px] text-white/45">Personalize sua reprodução</p>
+                  </div>
+                  <span className="rounded-full border border-[#e6b85c]/25 bg-[#e6b85c]/10 px-2 py-1 text-[10px] font-medium text-[#e6b85c]">IB</span>
+                </div>
+                <div className="space-y-2.5">
+                  <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
+                    <div className="mb-2 flex items-start gap-2.5">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><AudioLines size={16} /></span>
+                      <div className="min-w-0 flex-1"><p className="font-semibold text-white">Áudio</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Selecionar idioma ou faixa disponível</p></div>
+                    </div>
+                    <select aria-label="Selecionar áudio" value={activeAudio ? String(activeAudio.id) : (audioTracks[0] ? String(audioTracks[0].id) : '')} onChange={(event) => changeAudio(event.target.value)} disabled={audioTracks.length < 2} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60 disabled:cursor-not-allowed disabled:opacity-70">
+                      {audioTracks.length ? audioTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{trackLabel(track,index)}</option>) : <option value="">Não disponível nesta fonte</option>}
+                    </select>
+                  </section>
+                  <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
+                    <div className="mb-2 flex items-start gap-2.5">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Captions size={16} /></span>
+                      <div className="min-w-0 flex-1"><p className="font-semibold text-white">Legendas</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Ativar, desativar e escolher idioma</p></div>
+                    </div>
+                    <select aria-label="Selecionar legendas" value={selectedTextId} onChange={(event) => changeText(event.target.value)} disabled={!textTracks.length} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60 disabled:cursor-not-allowed disabled:opacity-70">
+                      <option value="">Desativadas</option>
+                      {textTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{trackLabel(track,index)}</option>)}
+                      {!textTracks.length && <option value="" disabled>Não disponível nesta fonte</option>}
+                    </select>
+                  </section>
+                  <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
+                    <div className="mb-2 flex items-start gap-2.5">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Monitor size={16} /></span>
+                      <div className="min-w-0 flex-1"><p className="font-semibold text-white">Qualidade</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Automática ou resolução disponível</p></div>
+                    </div>
+                    <select aria-label="Selecionar qualidade" defaultValue="auto" onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60">
+                      <option value="auto">Automática (recomendado)</option>
+                      {Array.from(new Map(qualityTracks.map((track)=>[track.height ?? track.id,track])).values()).map((track)=><option key={track.id} value={String(track.id)}>{track.height ? `${track.height}p` : `Faixa ${track.id}`}</option>)}
+                    </select>
+                  </section>
+                  <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
+                    <div className="mb-2 flex items-start gap-2.5">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Gauge size={16} /></span>
+                      <div className="min-w-0 flex-1"><p className="font-semibold text-white">Velocidade</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Ajustar ritmo da reprodução</p></div>
+                    </div>
+                    <select aria-label="Selecionar velocidade" value={playbackRate} onChange={(event)=>{const value=event.target.value;setPlaybackRate(value);if(videoRef.current)videoRef.current.playbackRate=Number(value)}} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60">
+                      <option value="0.75">0,75x</option><option value="1">Normal</option><option value="1.25">1,25x</option><option value="1.5">1,5x</option><option value="2">2x</option>
+                    </select>
+                  </section>
+                </div>
               </div>
-            )}
+            )}}
           </div>
         </div>
       </div>
