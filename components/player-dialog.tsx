@@ -166,7 +166,9 @@ export function PlayerDialog({
     : null
 
   const source = stream?.video_url ?? ''
-  const isAdaptiveManifest = /\.(m3u8|mpd)(?:$|[?#])/i.test(source)
+  // URLs sem extensão conhecida também são tratadas como manifestos adaptativos.
+  // Isso cobre endpoints HLS/DASH assinados que não terminam em .m3u8 ou .mpd.
+  const isAdaptiveManifest = !/\.(mp4|m4v|webm|ogv)(?:$|[?#])/i.test(source)
 
   async function verify(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
