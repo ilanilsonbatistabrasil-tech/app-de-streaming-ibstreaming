@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { Maximize, MoreVertical, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 
 type Channel = { id: string; name: string; kids: boolean; stream_url: string | null }
 
@@ -10,6 +10,8 @@ type Track = {
   language?: string
   label?: string | null
   active?: boolean
+  height?: number
+  bandwidth?: number
 }
 
 type ShakaPlayer = {
@@ -20,6 +22,8 @@ type ShakaPlayer = {
   selectAudioTrack: (track: Track) => void
   getTextTracks: () => Track[]
   selectTextTrack: (track: Track) => void
+  getVariantTracks: () => Track[]
+  selectVariantTrack: (track: Track, clearBuffer?: boolean) => void
   setTextTrackVisibility: (visible: boolean) => void
   addEventListener: (type: string, listener: EventListener) => void
   removeEventListener: (type: string, listener: EventListener) => void
@@ -73,7 +77,10 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
   const [playerMessage, setPlayerMessage] = useState('Preparando transmissão…')
   const [audioTracks, setAudioTracks] = useState<Track[]>([])
   const [textTracks, setTextTracks] = useState<Track[]>([])
+  const [qualityTracks, setQualityTracks] = useState<Track[]>([])
   const [selectedTextId, setSelectedTextId] = useState('')
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [playbackRate, setPlaybackRate] = useState('1')
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -95,7 +102,9 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
     setPlayerMessage('Preparando transmissão…')
     setAudioTracks([])
     setTextTracks([])
+    setQualityTracks([])
     setSelectedTextId('')
+    setSettingsOpen(false)
     userSelectedTextRef.current = false
 
     const refreshTracks = () => {
@@ -104,6 +113,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
       const nextText = activePlayer.getTextTracks()
       setAudioTracks(nextAudio)
       setTextTracks(nextText)
+      setQualityTracks(activePlayer.getVariantTracks())
 
       // Alguns manifestos marcam uma legenda como padrão. Não a exibimos
       // automaticamente: o espectador decide se quer ativá-la.
@@ -204,6 +214,24 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
     }
   }
 
+  function changeQuality(id: string) {
+    const player = playerRef.current
+    if (!player) return
+    try {
+      if (id === 'auto') {
+        player.configure({ abr: { enabled: true } })
+      } else {
+        const track = qualityTracks.find((item) => String(item.id) === id)
+        if (!track) return
+        player.configure({ abr: { enabled: false } })
+        player.selectVariantTrack(track, true)
+      }
+    } catch (error) {
+      console.error('[IBStreaming live] Falha ao alterar qualidade:', error)
+      setPlayerMessage('Não foi possível alterar a qualidade desta transmissão.')
+    }
+  }
+
   function changeText(id: string) {
     const player = playerRef.current
     if (!player) return
@@ -298,29 +326,40 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
             const video = videoRef.current
             if (video?.requestFullscreen) void video.requestFullscreen()
           }} className="rounded-md p-2 hover:bg-white/10"><Maximize size={18} /></button>
+          <div className="relative">
+            <button type="button" aria-label="Mais configurações do player" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)} className="rounded-md p-2 hover:bg-white/10">
+              <MoreVertical size={19} />
+            </button>
+            {settingsOpen && (
+              <div className="absolute bottom-12 right-0 z-30 w-64 space-y-3 rounded-xl border border-white/10 bg-[#171b1d] p-4 text-xs text-white shadow-2xl">
+                <p className="font-semibold text-white">Configurações</p>
+                <label className="block space-y-1.5"><span className="text-white/60">Áudio</span>
+                  <select value={activeAudio ? String(activeAudio.id) : (audioTracks[0] ? String(audioTracks[0].id) : '')} onChange={(event) => changeAudio(event.target.value)} disabled={audioTracks.length < 2} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2 disabled:opacity-70">
+                    {audioTracks.length ? audioTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{trackLabel(track,index)}</option>) : <option value="">Não disponível nesta fonte</option>}
+                  </select>
+                </label>
+                <label className="block space-y-1.5"><span className="text-white/60">Legendas</span>
+                  <select value={selectedTextId} onChange={(event) => changeText(event.target.value)} disabled={!textTracks.length} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2 disabled:opacity-70">
+                    <option value="">Desativadas / indisponíveis</option>
+                    {textTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{trackLabel(track,index)}</option>)}
+                  </select>
+                </label>
+                <label className="block space-y-1.5"><span className="text-white/60">Qualidade</span>
+                  <select defaultValue="auto" onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2">
+                    <option value="auto">Automática (recomendado)</option>
+                    {Array.from(new Map(qualityTracks.map((track)=>[track.height ?? track.id,track])).values()).map((track)=><option key={track.id} value={String(track.id)}>{track.height ? `${track.height}p` : `Faixa ${track.id}`}</option>)}
+                  </select>
+                </label>
+                <label className="block space-y-1.5"><span className="text-white/60">Velocidade</span>
+                  <select value={playbackRate} onChange={(event)=>{const value=event.target.value;setPlaybackRate(value);if(videoRef.current)videoRef.current.playbackRate=Number(value)}} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2">
+                    <option value="0.75">0,75x</option><option value="1">Normal</option><option value="1.25">1,25x</option><option value="1.5">1,5x</option><option value="2">2x</option>
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
         </div>
       </div>
-      {(audioTracks.length > 0 || textTracks.length > 0) && (
-        <div className="flex flex-wrap gap-4 border-t border-white/[.08] px-5 py-3">
-          {audioTracks.length > 0 && (
-            <label className="flex items-center gap-2 text-xs text-white/60">
-              Áudio
-              <select value={activeAudio ? String(activeAudio.id) : String(audioTracks[0].id)} onChange={(event) => changeAudio(event.target.value)} disabled={audioTracks.length < 2} aria-label="Selecionar faixa de áudio" className="max-w-48 rounded-md border border-white/10 bg-[#171b1d] px-2 py-1.5 text-xs text-white disabled:cursor-default disabled:opacity-80">
-                {audioTracks.map((track, index) => <option key={track.id} value={String(track.id)}>{trackLabel(track, index)}</option>)}
-              </select>
-            </label>
-          )}
-          {textTracks.length > 0 && (
-            <label className="flex items-center gap-2 text-xs text-white/60">
-              Legendas
-              <select value={selectedTextId} onChange={(event) => changeText(event.target.value)} className="max-w-48 rounded-md border border-white/10 bg-[#171b1d] px-2 py-1.5 text-xs text-white">
-                <option value="">Desativadas</option>
-                {textTracks.map((track, index) => <option key={track.id} value={String(track.id)}>{trackLabel(track, index)}</option>)}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
       <p role="status" className="px-5 py-3 text-xs text-white/45">{playerMessage}</p>
       <div className="flex justify-end px-5 pb-4">
         <button type="button" onClick={onClose} className="rounded-lg border border-white/10 px-4 py-2 text-xs text-white/70 hover:bg-white/[.06]">Fechar</button>
