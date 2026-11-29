@@ -300,12 +300,12 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
           }} className="rounded-md p-2 hover:bg-white/10"><Maximize size={18} /></button>
         </div>
       </div>
-      {(audioTracks.length > 1 || textTracks.length > 0) && (
+      {(audioTracks.length > 0 || textTracks.length > 0) && (
         <div className="flex flex-wrap gap-4 border-t border-white/[.08] px-5 py-3">
-          {audioTracks.length > 1 && (
+          {audioTracks.length > 0 && (
             <label className="flex items-center gap-2 text-xs text-white/60">
               Áudio
-              <select value={activeAudio ? String(activeAudio.id) : ''} onChange={(event) => changeAudio(event.target.value)} className="max-w-48 rounded-md border border-white/10 bg-[#171b1d] px-2 py-1.5 text-xs text-white">
+              <select value={activeAudio ? String(activeAudio.id) : String(audioTracks[0].id)} onChange={(event) => changeAudio(event.target.value)} disabled={audioTracks.length < 2} aria-label="Selecionar faixa de áudio" className="max-w-48 rounded-md border border-white/10 bg-[#171b1d] px-2 py-1.5 text-xs text-white disabled:cursor-default disabled:opacity-80">
                 {audioTracks.map((track, index) => <option key={track.id} value={String(track.id)}>{trackLabel(track, index)}</option>)}
               </select>
             </label>
