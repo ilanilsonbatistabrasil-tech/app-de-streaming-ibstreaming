@@ -81,6 +81,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
   const [selectedTextId, setSelectedTextId] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [playbackRate, setPlaybackRate] = useState('1')
+  const [selectedQuality, setSelectedQuality] = useState('auto')
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -103,7 +104,15 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
     setAudioTracks([])
     setTextTracks([])
     setQualityTracks([])
+    setSelectedQuality('auto')
     setSelectedTextId('')
+    setPlaybackRate('1')
+    setPlaying(false)
+    setMuted(false)
+    setCurrentTime(0)
+    setDuration(0)
+    activeVideo.playbackRate = 1
+    activeVideo.muted = false
     setSettingsOpen(false)
     userSelectedTextRef.current = false
 
@@ -220,11 +229,13 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
     try {
       if (id === 'auto') {
         player.configure({ abr: { enabled: true } })
+        setSelectedQuality('auto')
       } else {
         const track = qualityTracks.find((item) => String(item.id) === id)
         if (!track) return
         player.configure({ abr: { enabled: false } })
         player.selectVariantTrack(track, true)
+        setSelectedQuality(id)
       }
     } catch (error) {
       console.error('[IBStreaming live] Falha ao alterar qualidade:', error)
@@ -365,7 +376,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
                       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Monitor size={16} /></span>
                       <div className="min-w-0 flex-1"><p className="font-semibold text-white">Qualidade</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Automática ou resolução disponível</p></div>
                     </div>
-                    <select aria-label="Selecionar qualidade" defaultValue="auto" onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60">
+                    <select aria-label="Selecionar qualidade" value={selectedQuality} onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60">
                       <option value="auto">Automática (recomendado)</option>
                       {Array.from(new Map(qualityTracks.map((track)=>[track.height ?? track.id,track])).values()).map((track)=><option key={track.id} value={String(track.id)}>{track.height ? `${track.height}p` : `Faixa ${track.id}`}</option>)}
                     </select>
