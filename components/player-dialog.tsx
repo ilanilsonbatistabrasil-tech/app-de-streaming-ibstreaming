@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ExternalLink, LockKeyhole, ShieldCheck, Tv, X } from 'lucide-react'
+import { ExternalLink, LockKeyhole, ShieldCheck, Tv, X, Play, Pause, Volume2, VolumeX, Maximize } from 'lucide-react'
 import type { TitleRecord } from './title-card'
 import type { StreamResult } from './streaming-app'
 
@@ -102,6 +102,13 @@ function getTrailerEmbedUrl(source: string | null): string | null {
   }
 }
 
+function formatPlayerTime(value: number) {
+  if (!Number.isFinite(value) || value < 0) return '0:00'
+  const minutes = Math.floor(value / 60)
+  const seconds = Math.floor(value % 60).toString().padStart(2, '0')
+  return `${minutes}:${seconds}`
+}
+
 function getTrackLabel(track: ShakaTrack, index: number) {
   return track.label || track.language || `Faixa ${index + 1}`
 }
@@ -135,6 +142,10 @@ export function PlayerDialog({
   const [playbackError, setPlaybackError] = useState('')
   const [audioTracks, setAudioTracks] = useState<ShakaTrack[]>([])
   const [textTracks, setTextTracks] = useState<ShakaTrack[]>([])
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [isMuted, setIsMuted] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const playerRef = useRef<ShakaPlayerInstance | null>(null)
@@ -284,6 +295,8 @@ export function PlayerDialog({
 
           if (cancelled) return
 
+          // Inicia sempre sem legendas selecionadas automaticamente.
+          currentPlayer.selectTextTrack(null)
           refreshTracks()
           setPlaybackError('')
         } else {
@@ -413,15 +426,23 @@ export function PlayerDialog({
 
         <div className="bg-black">
           {playable && source && !officialUrl && !trailerUrl ? (
+            <div className="relative">
             <video
               ref={videoRef}
-              controls
               playsInline
               disablePictureInPicture
               preload="metadata"
               aria-label={`Reproduzir ${title.title}`}
               className="aspect-video w-full"
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+              onTimeUpdate={(event) => {
+                setCurrentTime(event.currentTarget.currentTime)
+                setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)
+                void saveVideoProgress(event.currentTarget)
+              }}
               onLoadedMetadata={(event) => {
+                setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)
                 const video = event.currentTarget
 
                 if (
@@ -436,9 +457,6 @@ export function PlayerDialog({
 
                 restoredTimeRef.current = true
               }}
-              onTimeUpdate={(event) => {
-                void saveVideoProgress(event.currentTarget)
-              }}
               onPause={(event) => {
                 void saveVideoProgress(event.currentTarget, true)
               }}
@@ -447,6 +465,36 @@ export function PlayerDialog({
                   .finally(onClearPlayback)
               }}
             />
+            <div className="flex flex-wrap items-center gap-3 bg-[#101315] px-4 py-3 text-white">
+              <button type="button" aria-label={isPlaying ? 'Pausar' : 'Reproduzir'} onClick={() => {
+                const video = videoRef.current
+                if (!video) return
+                if (video.paused) void video.play()
+                else video.pause()
+              }} className="rounded-md p-2 hover:bg-white/10">
+                {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+              </button>
+              <span className="text-xs tabular-nums text-white/70">{formatPlayerTime(currentTime)}</span>
+              <input aria-label="Posição do vídeo" type="range" min={0} max={duration || 0} step={1} value={Math.min(currentTime, duration || 0)} onChange={(event) => {
+                const value = Number(event.target.value)
+                if (videoRef.current) videoRef.current.currentTime = value
+                setCurrentTime(value)
+              }} className="min-w-0 flex-1 accent-[#e6b85c]" />
+              <span className="text-xs tabular-nums text-white/70">{formatPlayerTime(duration)}</span>
+              <button type="button" aria-label={isMuted ? 'Ativar som' : 'Silenciar'} onClick={() => {
+                const video = videoRef.current
+                if (!video) return
+                video.muted = !video.muted
+                setIsMuted(video.muted)
+              }} className="rounded-md p-2 hover:bg-white/10">
+                {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+              </button>
+              <button type="button" aria-label="Tela cheia" onClick={() => {
+                const video = videoRef.current
+                if (video?.requestFullscreen) void video.requestFullscreen()
+              }} className="rounded-md p-2 hover:bg-white/10"><Maximize size={18} /></button>
+            </div>
+            </div>
           ) : officialUrl ? (
             <div className="grid aspect-video place-items-center p-6 text-center">
               <div className="max-w-md">
