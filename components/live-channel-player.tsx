@@ -381,7 +381,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
                   </section>
                 </div>
               </div>
-            )}}
+            )}
           </div>
         </div>
       </div>
