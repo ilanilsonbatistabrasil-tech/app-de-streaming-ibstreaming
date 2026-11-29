@@ -85,6 +85,8 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
   useEffect(() => {
     const video = videoRef.current
     if (!video || !source || officialEmbed) return
+    const activeVideo = video
+    const activeSource = source
 
     let cancelled = false
     let activePlayer: ShakaPlayer | null = null
