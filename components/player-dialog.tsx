@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
@@ -92,7 +91,7 @@ function getTrailerEmbedUrl(source: string | null): string | null {
 
     if (host === 'vimeo.com' || host === 'www.vimeo.com') {
       const id = url.pathname.split('/').filter(Boolean)[0]
-      return id && /^\d+$/.test(id)
+      return id && /^\\d+$/.test(id)
         ? `https://player.vimeo.com/video/${id}`
         : null
     }
@@ -155,7 +154,7 @@ export function PlayerDialog({
     : null
 
   const source = stream?.video_url ?? ''
-  const isAdaptiveManifest = /\.(m3u8|mpd)(?:$|[?#])/i.test(source)
+  const isAdaptiveManifest = /\\.(m3u8|mpd)(?:$|[?#])/i.test(source)
 
   async function verify(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -418,6 +417,7 @@ export function PlayerDialog({
               ref={videoRef}
               controls
               playsInline
+              disablePictureInPicture
               preload="metadata"
               aria-label={`Reproduzir ${title.title}`}
               className="aspect-video w-full"
