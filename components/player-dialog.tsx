@@ -166,7 +166,7 @@ export function PlayerDialog({
     : null
 
   const source = stream?.video_url ?? ''
-  const isAdaptiveManifest = /\\.(m3u8|mpd)(?:$|[?#])/i.test(source)
+  const isAdaptiveManifest = /\.(m3u8|mpd)(?:$|[?#])/i.test(source)
 
   async function verify(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
