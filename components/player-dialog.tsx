@@ -20,7 +20,8 @@ type ShakaPlayerInstance = {
   getAudioTracks: () => ShakaTrack[]
   selectAudioTrack: (track: ShakaTrack) => void
   getTextTracks: () => ShakaTrack[]
-  selectTextTrack: (track?: ShakaTrack | null) => void
+  selectTextTrack: (track: ShakaTrack) => void
+  setTextTrackVisibility: (visible: boolean) => void
   addEventListener: (type: string, listener: EventListener) => void
   removeEventListener: (type: string, listener: EventListener) => void
 }
@@ -296,7 +297,7 @@ export function PlayerDialog({
           if (cancelled) return
 
           // Inicia sempre sem legendas selecionadas automaticamente.
-          currentPlayer.selectTextTrack(null)
+          currentPlayer.setTextTrackVisibility(false)
           refreshTracks()
           setPlaybackError('')
         } else {
@@ -376,7 +377,12 @@ export function PlayerDialog({
       : textTracks.find((track) => String(track.id) === id) ?? null
 
     try {
-      currentPlayer.selectTextTrack(selected)
+      if (selected) {
+        currentPlayer.selectTextTrack(selected)
+        currentPlayer.setTextTrackVisibility(true)
+      } else {
+        currentPlayer.setTextTrackVisibility(false)
+      }
       setTextTracks(currentPlayer.getTextTracks())
     } catch (error) {
       console.error('[IBStreaming] Falha ao selecionar legenda:', error)
