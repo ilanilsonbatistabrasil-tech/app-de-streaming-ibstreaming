@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ExternalLink, LockKeyhole, ShieldCheck, Tv, X, Play, Pause, Volume2, VolumeX, Maximize } from 'lucide-react'
+import { ExternalLink, LockKeyhole, MoreVertical, ShieldCheck, Tv, X, Play, Pause, Volume2, VolumeX, Maximize } from 'lucide-react'
 import type { TitleRecord } from './title-card'
 import type { StreamResult } from './streaming-app'
 
@@ -11,6 +11,7 @@ type ShakaTrack = {
   label?: string | null
   active?: boolean
   height?: number
+  bandwidth?: number
 }
 
 type ShakaPlayerInstance = {
@@ -21,6 +22,8 @@ type ShakaPlayerInstance = {
   selectAudioTrack: (track: ShakaTrack) => void
   getTextTracks: () => ShakaTrack[]
   selectTextTrack: (track: ShakaTrack) => void
+  getVariantTracks: () => ShakaTrack[]
+  selectVariantTrack: (track: ShakaTrack, clearBuffer?: boolean) => void
   setTextTrackVisibility: (visible: boolean) => void
   addEventListener: (type: string, listener: EventListener) => void
   removeEventListener: (type: string, listener: EventListener) => void
@@ -143,6 +146,9 @@ export function PlayerDialog({
   const [playbackError, setPlaybackError] = useState('')
   const [audioTracks, setAudioTracks] = useState<ShakaTrack[]>([])
   const [textTracks, setTextTracks] = useState<ShakaTrack[]>([])
+  const [qualityTracks, setQualityTracks] = useState<ShakaTrack[]>([])
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [playbackRate, setPlaybackRate] = useState('1')
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -233,6 +239,8 @@ export function PlayerDialog({
     setPlaybackError('')
     setAudioTracks([])
     setTextTracks([])
+    setQualityTracks([])
+    setSettingsOpen(false)
     restoredTimeRef.current = false
     lastSavedAt.current = 0
 
@@ -242,6 +250,7 @@ export function PlayerDialog({
 
       setAudioTracks(currentPlayer.getAudioTracks())
       setTextTracks(currentPlayer.getTextTracks())
+      setQualityTracks(currentPlayer.getVariantTracks())
     }
 
     const handlePlayerError: EventListener = (event) => {
@@ -367,6 +376,23 @@ export function PlayerDialog({
     } catch (error) {
       console.error('[IBStreaming] Falha ao selecionar áudio:', error)
       setPlaybackError('Não foi possível alterar a faixa de áudio.')
+    }
+  }
+
+  function changeQuality(id: string) {
+    const currentPlayer = playerRef.current
+    if (!currentPlayer) return
+    try {
+      if (id === 'auto') currentPlayer.configure({ abr: { enabled: true } })
+      else {
+        const selected = qualityTracks.find((track) => String(track.id) === id)
+        if (!selected) return
+        currentPlayer.configure({ abr: { enabled: false } })
+        currentPlayer.selectVariantTrack(selected, true)
+      }
+    } catch (error) {
+      console.error('[IBStreaming] Falha ao selecionar qualidade:', error)
+      setPlaybackError('Não foi possível alterar a qualidade deste vídeo.')
     }
   }
 
@@ -501,6 +527,36 @@ export function PlayerDialog({
                 const video = videoRef.current
                 if (video?.requestFullscreen) void video.requestFullscreen()
               }} className="rounded-md p-2 hover:bg-white/10"><Maximize size={18} /></button>
+              <div className="relative">
+                <button type="button" aria-label="Mais configurações do player" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)} className="rounded-md p-2 hover:bg-white/10"><MoreVertical size={19} /></button>
+                {settingsOpen && (
+                  <div className="absolute bottom-12 right-0 z-30 w-64 space-y-3 rounded-xl border border-white/10 bg-[#171b1d] p-4 text-xs text-white shadow-2xl">
+                    <p className="font-semibold text-white">Configurações</p>
+                    <label className="block space-y-1.5"><span className="text-white/60">Áudio</span>
+                      <select value={activeAudio ? String(activeAudio.id) : (audioTracks[0] ? String(audioTracks[0].id) : '')} onChange={(event)=>changeAudioTrack(event.target.value)} disabled={audioTracks.length<2} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2 disabled:opacity-70">
+                        {audioTracks.length ? audioTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{getTrackLabel(track,index)}</option>) : <option value="">Não disponível nesta fonte</option>}
+                      </select>
+                    </label>
+                    <label className="block space-y-1.5"><span className="text-white/60">Legendas</span>
+                      <select value={activeText ? String(activeText.id) : ''} onChange={(event)=>changeTextTrack(event.target.value)} disabled={!textTracks.length} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2 disabled:opacity-70">
+                        <option value="">Desativadas / indisponíveis</option>
+                        {textTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{getTrackLabel(track,index)}</option>)}
+                      </select>
+                    </label>
+                    <label className="block space-y-1.5"><span className="text-white/60">Qualidade</span>
+                      <select defaultValue="auto" onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2">
+                        <option value="auto">Automática (recomendado)</option>
+                        {Array.from(new Map(qualityTracks.map((track)=>[track.height ?? track.id,track])).values()).map((track)=><option key={track.id} value={String(track.id)}>{track.height ? `${track.height}p` : `Faixa ${track.id}`}</option>)}
+                      </select>
+                    </label>
+                    <label className="block space-y-1.5"><span className="text-white/60">Velocidade</span>
+                      <select value={playbackRate} onChange={(event)=>{const value=event.target.value;setPlaybackRate(value);if(videoRef.current)videoRef.current.playbackRate=Number(value)}} className="w-full rounded-md border border-white/10 bg-black/40 px-2 py-2">
+                        <option value="0.75">0,75x</option><option value="1">Normal</option><option value="1.25">1,25x</option><option value="1.5">1,5x</option><option value="2">2x</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
+              </div>
             </div>
             </div>
           ) : officialUrl ? (
@@ -612,44 +668,7 @@ export function PlayerDialog({
           )}
         </div>
 
-        {playable && isAdaptiveManifest && (
-          <div className="flex flex-wrap gap-4 border-t border-white/[.08] px-5 py-3 sm:px-6">
-            {audioTracks.length > 1 && (
-              <label className="flex items-center gap-2 text-xs text-white/60">
-                Áudio
-                <select
-                  value={activeAudio ? String(activeAudio.id) : ''}
-                  onChange={(event) => changeAudioTrack(event.target.value)}
-                  className="max-w-40 rounded-md border border-white/10 bg-[#171b1d] px-2 py-1.5 text-xs text-white"
-                >
-                  {audioTracks.map((track, index) => (
-                    <option key={track.id} value={String(track.id)}>
-                      {getTrackLabel(track, index)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
 
-            {textTracks.length > 0 && (
-              <label className="flex items-center gap-2 text-xs text-white/60">
-                Legendas
-                <select
-                  value={activeText ? String(activeText.id) : ''}
-                  onChange={(event) => changeTextTrack(event.target.value)}
-                  className="max-w-40 rounded-md border border-white/10 bg-[#171b1d] px-2 py-1.5 text-xs text-white"
-                >
-                  <option value="">Desativadas</option>
-                  {textTracks.map((track, index) => (
-                    <option key={track.id} value={String(track.id)}>
-                      {getTrackLabel(track, index)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        )}
 
         {stream?.credit !== null && stream?.credit !== undefined && (
           <p className="border-t border-white/[.08] px-5 py-3 text-xs text-white/55 sm:px-6">
