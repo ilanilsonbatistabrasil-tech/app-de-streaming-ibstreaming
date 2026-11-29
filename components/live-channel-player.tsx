@@ -88,7 +88,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
 
     let cancelled = false
     let activePlayer: ShakaPlayer | null = null
-    const progressive = /\.(mp4|m4v|webm|ogv)(?:$|[?#])/i.test(source)
+    const progressive = /\.(mp4|m4v|webm|ogv)(?:$|[?#])/i.test(activeSource)
 
     setPlayerMessage('Preparando transmissão…')
     setAudioTracks([])
@@ -120,8 +120,8 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
     async function start() {
       try {
         if (progressive) {
-          video.src = source
-          video.load()
+          activeVideo.src = activeSource
+          activeVideo.load()
           setPlayerMessage('Transmissão carregada. Clique em reproduzir.')
           return
         }
@@ -132,16 +132,16 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
         shaka.polyfill.installAll()
 
         if (!shaka.Player.isBrowserSupported()) {
-          if (video.canPlayType('application/vnd.apple.mpegurl')) {
-            video.src = source
-            video.load()
+          if (activeVideo.canPlayType('application/vnd.apple.mpegurl')) {
+            activeVideo.src = activeSource
+            activeVideo.load()
             setPlayerMessage('HLS nativo do navegador. Clique em reproduzir.')
             return
           }
           throw new Error('Navegador sem suporte ao Shaka Player.')
         }
 
-        activePlayer = new shaka.Player(video)
+        activePlayer = new shaka.Player(activeVideo)
         playerRef.current = activePlayer
         activePlayer.addEventListener('error', handleShakaError)
         activePlayer.addEventListener('trackschanged', refreshTracks)
@@ -154,7 +154,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
           streaming: { bufferingGoal: 30, rebufferingGoal: 2 },
         })
 
-        await activePlayer.load(source)
+        await activePlayer.load(activeSource)
         if (cancelled) return
         activePlayer.setTextTrackVisibility(false)
         refreshTracks()
@@ -165,7 +165,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
       }
     }
 
-    video.onerror = () => {
+    activeVideo.onerror = () => {
       if (!cancelled) setPlayerMessage('O navegador não conseguiu abrir esta transmissão. Verifique o endereço, o formato e o CORS.')
     }
 
@@ -173,10 +173,10 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
 
     return () => {
       cancelled = true
-      video.pause()
-      video.onerror = null
-      video.removeAttribute('src')
-      video.load()
+      activeVideo.pause()
+      activeVideo.onerror = null
+      activeVideo.removeAttribute('src')
+      activeVideo.load()
       const currentPlayer = playerRef.current
       playerRef.current = null
       activePlayer = null
