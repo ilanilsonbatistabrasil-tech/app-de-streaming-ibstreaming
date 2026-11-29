@@ -565,7 +565,7 @@ export function PlayerDialog({
                       </section>
                     </div>
                   </div>
-                )}}
+                )}
               </div>
             </div>
             </div>
