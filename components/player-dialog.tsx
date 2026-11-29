@@ -441,7 +441,6 @@ export function PlayerDialog({
               aria-label={`Reproduzir ${title.title}`}
               className="aspect-video w-full"
               onPlay={() => setIsPlaying(true)}
-              onPause={() => setIsPlaying(false)}
               onTimeUpdate={(event) => {
                 setCurrentTime(event.currentTarget.currentTime)
                 setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)
@@ -464,6 +463,7 @@ export function PlayerDialog({
                 restoredTimeRef.current = true
               }}
               onPause={(event) => {
+                setIsPlaying(false)
                 void saveVideoProgress(event.currentTarget, true)
               }}
               onEnded={(event) => {
