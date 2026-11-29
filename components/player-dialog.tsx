@@ -149,6 +149,8 @@ export function PlayerDialog({
   const [qualityTracks, setQualityTracks] = useState<ShakaTrack[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [playbackRate, setPlaybackRate] = useState('1')
+  const [selectedQuality, setSelectedQuality] = useState('auto')
+  const [selectedTextId, setSelectedTextId] = useState('')
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -240,6 +242,15 @@ export function PlayerDialog({
     setAudioTracks([])
     setTextTracks([])
     setQualityTracks([])
+    setSelectedQuality('auto')
+    setSelectedTextId('')
+    setPlaybackRate('1')
+    setIsPlaying(false)
+    setIsMuted(false)
+    setCurrentTime(0)
+    setDuration(0)
+    activeVideo.playbackRate = 1
+    activeVideo.muted = false
     setSettingsOpen(false)
     restoredTimeRef.current = false
     lastSavedAt.current = 0
@@ -383,12 +394,15 @@ export function PlayerDialog({
     const currentPlayer = playerRef.current
     if (!currentPlayer) return
     try {
-      if (id === 'auto') currentPlayer.configure({ abr: { enabled: true } })
-      else {
+      if (id === 'auto') {
+        currentPlayer.configure({ abr: { enabled: true } })
+        setSelectedQuality('auto')
+      } else {
         const selected = qualityTracks.find((track) => String(track.id) === id)
         if (!selected) return
         currentPlayer.configure({ abr: { enabled: false } })
         currentPlayer.selectVariantTrack(selected, true)
+        setSelectedQuality(id)
       }
     } catch (error) {
       console.error('[IBStreaming] Falha ao selecionar qualidade:', error)
@@ -408,8 +422,10 @@ export function PlayerDialog({
       if (selected) {
         currentPlayer.selectTextTrack(selected)
         currentPlayer.setTextTrackVisibility(true)
+        setSelectedTextId(id)
       } else {
         currentPlayer.setTextTrackVisibility(false)
+        setSelectedTextId('')
       }
       setTextTracks(currentPlayer.getTextTracks())
     } catch (error) {
@@ -419,7 +435,6 @@ export function PlayerDialog({
   }
 
   const activeAudio = audioTracks.find((track) => track.active)
-  const activeText = textTracks.find((track) => track.active)
 
   return (
     <div
@@ -503,7 +518,7 @@ export function PlayerDialog({
               <button type="button" aria-label={isPlaying ? 'Pausar' : 'Reproduzir'} onClick={() => {
                 const video = videoRef.current
                 if (!video) return
-                if (video.paused) void video.play()
+                if (video.paused) void video.play().catch(() => setPlaybackError('O navegador bloqueou o início da reprodução. Tente novamente.'))
                 else video.pause()
               }} className="rounded-md p-2 hover:bg-white/10">
                 {isPlaying ? <Pause size={18} /> : <Play size={18} />}
@@ -544,7 +559,7 @@ export function PlayerDialog({
                       </section>
                       <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
                         <div className="mb-2 flex items-start gap-2.5"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Captions size={16} /></span><div className="min-w-0 flex-1"><p className="font-semibold text-white">Legendas</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Ativar, desativar e escolher idioma</p></div></div>
-                        <select aria-label="Selecionar legendas" value={activeText ? String(activeText.id) : ''} onChange={(event)=>changeTextTrack(event.target.value)} disabled={!textTracks.length} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60 disabled:cursor-not-allowed disabled:opacity-70">
+                        <select aria-label="Selecionar legendas" value={selectedTextId} onChange={(event)=>changeTextTrack(event.target.value)} disabled={!textTracks.length} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60 disabled:cursor-not-allowed disabled:opacity-70">
                           <option value="">Desativadas</option>
                           {textTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{getTrackLabel(track,index)}</option>)}
                           {!textTracks.length && <option value="" disabled>Não disponível nesta fonte</option>}
@@ -552,7 +567,7 @@ export function PlayerDialog({
                       </section>
                       <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
                         <div className="mb-2 flex items-start gap-2.5"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Monitor size={16} /></span><div className="min-w-0 flex-1"><p className="font-semibold text-white">Qualidade</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Automática ou resolução disponível</p></div></div>
-                        <select aria-label="Selecionar qualidade" defaultValue="auto" onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60">
+                        <select aria-label="Selecionar qualidade" value={selectedQuality} onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60">
                           <option value="auto">Automática (recomendado)</option>
                           {Array.from(new Map(qualityTracks.map((track)=>[track.height ?? track.id,track])).values()).map((track)=><option key={track.id} value={String(track.id)}>{track.height ? `${track.height}p` : `Faixa ${track.id}`}</option>)}
                         </select>
