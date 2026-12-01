@@ -1,0 +1,124 @@
+import { randomUUID } from 'node:crypto'
+import { NextResponse, type NextRequest } from 'next/server'
+import { createPremiumPreapproval } from '@/lib/mercadopago/server'
+import { IBSTREAMING_PREMIUM_PLAN } from '@/lib/billing/plan'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+function appBaseUrl() {
+  const value = process.env.IBSTREAMING_APP_URL
+  if (!value) throw new Error('IBSTREAMING_APP_URL não está configurada.')
+  const url = new URL(value)
+  if (url.protocol !== 'https:' && url.hostname !== 'localhost') {
+    throw new Error('IBSTREAMING_APP_URL precisa usar HTTPS.')
+  }
+  return url.origin
+}
+
+export async function POST(_request: NextRequest) {
+  try {
+    const supabase = await createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Faça login para continuar.' }, { status: 401 })
+    }
+    if (!user.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email)) {
+      return NextResponse.json({ error: 'A conta precisa ter um e-mail válido confirmado.' }, { status: 400 })
+    }
+
+    const admin = createAdminClient()
+    const { data: existing, error: lookupError } = await admin
+      .from('billing_subscriptions')
+      .select('id,status,provider_preapproval_id')
+      .eq('account_id', user.id)
+      .in('status', ['pending', 'authorized', 'paused'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    if (lookupError) {
+      console.error('[IBStreaming checkout] Billing table unavailable:', lookupError.code)
+      return NextResponse.json({ error: 'A cobrança ainda não está pronta. A migração do banco precisa ser aplicada.' }, { status: 503 })
+    }
+    if (existing) {
+      return NextResponse.json({
+        error: existing.status === 'authorized'
+          ? 'Sua assinatura já está autorizada.'
+          : 'Já existe uma tentativa de assinatura em andamento. Aguarde a confirmação antes de tentar novamente.',
+      }, { status: 409 })
+    }
+
+    const baseUrl = appBaseUrl()
+    const idempotencyKey = randomUUID()
+    const { data: pending, error: insertError } = await admin
+      .from('billing_subscriptions')
+      .insert({
+        account_id: user.id,
+        plan_id: IBSTREAMING_PREMIUM_PLAN.id,
+        checkout_idempotency_key: idempotencyKey,
+        payer_email: user.email,
+        status: 'pending',
+        amount: IBSTREAMING_PREMIUM_PLAN.amount,
+        currency: IBSTREAMING_PREMIUM_PLAN.currency,
+      })
+      .select('id')
+      .single()
+
+    if (insertError || !pending) {
+      console.error('[IBStreaming checkout] Could not persist attempt:', insertError?.code)
+      return NextResponse.json({ error: 'Não foi possível iniciar a assinatura.' }, { status: 503 })
+    }
+
+    try {
+      const preapproval = await createPremiumPreapproval({
+        payerEmail: user.email,
+        externalReference: user.id,
+        backUrl: `${baseUrl}/?billing=return`,
+        notificationUrl: `${baseUrl}/api/billing/webhook`,
+        idempotencyKey,
+      })
+
+      if (!preapproval.id || !preapproval.init_point) {
+        throw new Error('Mercado Pago não retornou um endereço de checkout válido.')
+      }
+
+      const { error: updateError } = await admin
+        .from('billing_subscriptions')
+        .update({
+          provider_preapproval_id: preapproval.id,
+          status: preapproval.status === 'authorized' ? 'authorized' : 'pending',
+          next_payment_at: preapproval.next_payment_date ?? null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', pending.id)
+
+      if (updateError) throw new Error('Não foi possível salvar a referência da assinatura.')
+
+      return NextResponse.json({
+        checkoutUrl: preapproval.init_point,
+        plan: {
+          name: IBSTREAMING_PREMIUM_PLAN.name,
+          amount: IBSTREAMING_PREMIUM_PLAN.amount,
+          currency: IBSTREAMING_PREMIUM_PLAN.currency,
+          interval: 'monthly',
+          screens: IBSTREAMING_PREMIUM_PLAN.screens,
+          quality: IBSTREAMING_PREMIUM_PLAN.quality,
+          ads: IBSTREAMING_PREMIUM_PLAN.ads,
+        },
+      })
+    } catch (error) {
+      await admin
+        .from('billing_subscriptions')
+        .update({ status: 'rejected', updated_at: new Date().toISOString() })
+        .eq('id', pending.id)
+      throw error
+    }
+  } catch (error) {
+    console.error('[IBStreaming checkout] Failed:', error instanceof Error ? error.message : 'unknown')
+    return NextResponse.json({ error: 'Não foi possível iniciar o checkout. Tente novamente mais tarde.' }, { status: 503 })
+  }
+}
