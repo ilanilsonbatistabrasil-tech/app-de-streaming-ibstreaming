@@ -41,7 +41,7 @@ export async function POST() {
       .maybeSingle()
 
     if (lookupError) {
-      console.error('[IBStreaming checkout] Billing lookup failed:', { code: lookupError.code ?? null, message: lookupError.message ?? 'unknown', status: lookupError.status ?? null, details: lookupError.details ?? null, hint: lookupError.hint ?? null })
+      console.error('[IBStreaming checkout] Billing lookup failed:', { code: lookupError.code ?? null, message: lookupError.message ?? 'unknown', details: lookupError.details ?? null, hint: lookupError.hint ?? null })
       return NextResponse.json({ error: 'A cobrança ainda não está pronta. A migração do banco precisa ser aplicada.' }, { status: 503 })
     }
     if (existing) {
