@@ -89,6 +89,12 @@ export async function POST() {
         throw new Error('Mercado Pago não retornou um endereço de checkout válido.')
       }
 
+      const checkoutUrl = new URL(preapproval.init_point)
+      const trustedHosts = ['mercadopago.com.br', 'www.mercadopago.com.br', 'sandbox.mercadopago.com.br']
+      if (checkoutUrl.protocol !== 'https:' || !trustedHosts.includes(checkoutUrl.hostname)) {
+        throw new Error('Mercado Pago retornou um domínio de checkout não autorizado.')
+      }
+
       const { error: updateError } = await admin
         .from('billing_subscriptions')
         .update({
@@ -102,7 +108,7 @@ export async function POST() {
       if (updateError) throw new Error('Não foi possível salvar a referência da assinatura.')
 
       return NextResponse.json({
-        checkoutUrl: preapproval.init_point,
+        checkoutUrl: checkoutUrl.toString(),
         plan: {
           name: IBSTREAMING_PREMIUM_PLAN.name,
           amount: IBSTREAMING_PREMIUM_PLAN.amount,
