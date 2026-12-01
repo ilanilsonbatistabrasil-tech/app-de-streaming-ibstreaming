@@ -187,6 +187,7 @@ export function AdminPanel() {
   const [channelKids, setChannelKids] = useState(false)
   const [channelStreamUrl, setChannelStreamUrl] = useState('')
   const [channelBusy, setChannelBusy] = useState(false)
+  const [channelDeleteBusyId, setChannelDeleteBusyId] = useState<string | null>(null)
   const [channelNotice, setChannelNotice] = useState('')
 
   // Programação
@@ -530,6 +531,42 @@ export function AdminPanel() {
       )
     } finally {
       setChannelBusy(false)
+    }
+  }
+
+  // Excluir canal e a programação vinculada (FK com ON DELETE CASCADE)
+  async function removeChannel(channel: Channel) {
+    const confirmed = window.confirm(
+      `Excluir definitivamente o canal "${channel.name}"? Os horários da programação vinculados a ele também serão removidos.`
+    )
+
+    if (!confirmed) return
+
+    setChannelDeleteBusyId(channel.id)
+    setChannelNotice('')
+
+    try {
+      const { error } = await supabase
+        .from('channels')
+        .delete()
+        .eq('id', channel.id)
+
+      if (error) throw error
+
+      if (channelId === channel.id) clearChannelForm()
+      if (scheduleChannelId === channel.id) {
+        setScheduleChannelId('')
+        setScheduleProgram('')
+        setEditingScheduleSlot(null)
+      }
+
+      setChannelNotice(`Canal "${channel.name}" excluído com sucesso.`)
+      await Promise.all([refreshChannels(), refreshChannelSchedule()])
+    } catch (error) {
+      console.error('Erro ao excluir canal:', error)
+      setChannelNotice('Não foi possível excluir o canal. Confira se sua conta tem permissão administrativa.')
+    } finally {
+      setChannelDeleteBusyId(null)
     }
   }
 
@@ -1168,28 +1205,51 @@ export function AdminPanel() {
             )}
           </form>
 
+          {channelNotice && (
+            <p role="status" className="mt-3 text-xs leading-5 text-[#e7c981]">
+              {channelNotice}
+            </p>
+          )}
+
           <div className="mt-6 flex flex-col gap-2">
             {channels.map((channel) => (
-              <button
-                type="button"
+              <div
                 key={channel.id}
-                onClick={() => chooseChannel(channel.id)}
-                className={`flex items-center gap-3 rounded-xl border px-3 py-3 text-left ${
+                className={`flex items-center gap-2 rounded-xl border px-3 py-3 ${
                   channelId === channel.id
                     ? 'border-[#e6b85c]/30 bg-[#e6b85c]/[.06]'
                     : 'border-white/[.06] bg-[#0c0f10]'
                 }`}
               >
-                <Tv size={17} className="text-[#e6b85c]" />
+                <button
+                  type="button"
+                  onClick={() => chooseChannel(channel.id)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <Tv size={17} className="shrink-0 text-[#e6b85c]" />
+                  <span className="min-w-0 flex-1 truncate text-sm text-white/85">
+                    {channel.name}
+                  </span>
+                  <span className="shrink-0 text-[10px] text-white/40">
+                    {channel.kids ? 'Infantil' : 'Geral'}
+                  </span>
+                </button>
 
-                <span className="min-w-0 flex-1 truncate text-sm text-white/85">
-                  {channel.name}
-                </span>
-
-                <span className="text-[10px] text-white/40">
-                  {channel.kids ? 'Infantil' : 'Geral'}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  title={`Excluir canal ${channel.name}`}
+                  aria-label={`Excluir canal ${channel.name}`}
+                  disabled={channelDeleteBusyId !== null}
+                  onClick={() => removeChannel(channel)}
+                  className="grid size-9 shrink-0 place-items-center rounded-lg text-white/45 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-40"
+                >
+                  {channelDeleteBusyId === channel.id ? (
+                    <LoaderCircle size={15} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={15} />
+                  )}
+                </button>
+              </div>
             ))}
 
             {!channels.length && (
