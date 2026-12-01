@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { NextResponse, type NextRequest } from 'next/server'
+import { NextResponse } from 'next/server'
 import { createPremiumPreapproval } from '@/lib/mercadopago/server'
 import { IBSTREAMING_PREMIUM_PLAN } from '@/lib/billing/plan'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -18,7 +18,7 @@ function appBaseUrl() {
   return url.origin
 }
 
-export async function POST(_request: NextRequest) {
+export async function POST() {
   try {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
