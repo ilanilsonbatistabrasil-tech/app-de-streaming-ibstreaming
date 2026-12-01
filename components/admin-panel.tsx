@@ -172,6 +172,8 @@ export function AdminPanel() {
   const [minPlan, setMinPlan] = useState('free')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null)
+  const [deleteNotice, setDeleteNotice] = useState('')
 
   // Fonte de vídeo
   const [videoUrl, setVideoUrl] = useState('')
@@ -370,6 +372,42 @@ export function AdminPanel() {
       )
     } finally {
       setBusy(false)
+    }
+  }
+
+  // Excluir título e seus dados relacionados
+  async function deleteTitle(item: TitleRecord) {
+    const confirmed = window.confirm(
+      `Excluir definitivamente "${item.title}"? Isso também removerá direitos, mídia, associações de streaming, itens de lista e progresso vinculados a este título.`
+    )
+
+    if (!confirmed) return
+
+    setDeleteBusyId(String(item.id))
+    setDeleteNotice('')
+
+    try {
+      const { error } = await supabase.rpc('delete_title_admin', {
+        p_title_id: item.id,
+      })
+
+      if (error) throw error
+
+      if (selected === String(item.id)) clearTitleForm()
+
+      setDeleteNotice(`"${item.title}" foi excluído com sucesso.`)
+      await Promise.all([
+        refreshTitles(),
+        refreshRights(),
+        refreshMedia(),
+      ])
+    } catch (error) {
+      console.error('Erro ao excluir título:', error)
+      setDeleteNotice(
+        'Não foi possível excluir o título. Confirme se sua conta é administradora e se a migração de exclusão segura foi aplicada.'
+      )
+    } finally {
+      setDeleteBusyId(null)
     }
   }
 
@@ -871,6 +909,12 @@ export function AdminPanel() {
             </button>
           </div>
 
+          {deleteNotice && (
+            <p role="status" className="mt-4 text-xs leading-5 text-[#e7c981]">
+              {deleteNotice}
+            </p>
+          )}
+
           <div className="mt-5 flex max-h-[580px] flex-col gap-2 overflow-y-auto">
             {titles.map((item) => {
               const itemRights = rights.find(
@@ -878,35 +922,51 @@ export function AdminPanel() {
               )
 
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => chooseTitle(String(item.id))}
-                  className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition ${
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-3 transition ${
                     selected === String(item.id)
                       ? 'border-[#e6b85c]/30 bg-[#e6b85c]/[.06]'
-                      : 'border-white/[.06] bg-[#0c0f10] hover:border-white/15'
+                      : 'border-white/[.06] bg-[#0c0f10]'
                   }`}
                 >
-                  <span className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => chooseTitle(String(item.id))}
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <span className="block truncate text-sm font-medium text-white/85">
                       {item.title}
                     </span>
                     <span className="mt-1 block truncate text-[11px] text-white/40">
                       {item.year} · {item.genre} · {item.type}
                     </span>
-                  </span>
+                    <span
+                      className={`mt-1 inline-flex rounded-full px-2 py-1 text-[9px] ${
+                        itemRights
+                          ? 'bg-[#335b4a]/30 text-[#99d3ae]'
+                          : 'bg-[#71432d]/30 text-[#e7b18b]'
+                      }`}
+                    >
+                      {itemRights ? 'Com direitos' : 'Sem direitos'}
+                    </span>
+                  </button>
 
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-1 text-[9px] ${
-                      itemRights
-                        ? 'bg-[#335b4a]/30 text-[#99d3ae]'
-                        : 'bg-[#71432d]/30 text-[#e7b18b]'
-                    }`}
+                  <button
+                    type="button"
+                    title={`Excluir ${item.title}`}
+                    aria-label={`Excluir ${item.title}`}
+                    disabled={deleteBusyId !== null}
+                    onClick={() => deleteTitle(item)}
+                    className="grid size-9 shrink-0 place-items-center rounded-lg text-white/45 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-40"
                   >
-                    {itemRights ? 'Com direitos' : 'Sem direitos'}
-                  </span>
-                </button>
+                    {deleteBusyId === String(item.id) ? (
+                      <LoaderCircle size={15} className="animate-spin" />
+                    ) : (
+                      <Trash2 size={15} />
+                    )}
+                  </button>
+                </div>
               )
             })}
 
