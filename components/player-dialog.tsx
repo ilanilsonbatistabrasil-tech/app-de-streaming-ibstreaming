@@ -1,8 +1,7 @@
-
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ExternalLink, LockKeyhole, ShieldCheck, Tv, X } from 'lucide-react'
+import { AudioLines, Captions, ExternalLink, Gauge, LockKeyhole, Maximize, Monitor, MoreVertical, ShieldCheck, Tv, X, Play, Pause, Volume2, VolumeX } from 'lucide-react'
 import type { TitleRecord } from './title-card'
 import type { StreamResult } from './streaming-app'
 
@@ -12,6 +11,7 @@ type ShakaTrack = {
   label?: string | null
   active?: boolean
   height?: number
+  bandwidth?: number
 }
 
 type ShakaPlayerInstance = {
@@ -21,7 +21,10 @@ type ShakaPlayerInstance = {
   getAudioTracks: () => ShakaTrack[]
   selectAudioTrack: (track: ShakaTrack) => void
   getTextTracks: () => ShakaTrack[]
-  selectTextTrack: (track?: ShakaTrack | null) => void
+  selectTextTrack: (track: ShakaTrack) => void
+  getVariantTracks: () => ShakaTrack[]
+  selectVariantTrack: (track: ShakaTrack, clearBuffer?: boolean) => void
+  setTextTrackVisibility: (visible: boolean) => void
   addEventListener: (type: string, listener: EventListener) => void
   removeEventListener: (type: string, listener: EventListener) => void
 }
@@ -92,7 +95,7 @@ function getTrailerEmbedUrl(source: string | null): string | null {
 
     if (host === 'vimeo.com' || host === 'www.vimeo.com') {
       const id = url.pathname.split('/').filter(Boolean)[0]
-      return id && /^\d+$/.test(id)
+      return id && /^\\d+$/.test(id)
         ? `https://player.vimeo.com/video/${id}`
         : null
     }
@@ -101,6 +104,13 @@ function getTrailerEmbedUrl(source: string | null): string | null {
   } catch {
     return null
   }
+}
+
+function formatPlayerTime(value: number) {
+  if (!Number.isFinite(value) || value < 0) return '0:00'
+  const minutes = Math.floor(value / 60)
+  const seconds = Math.floor(value % 60).toString().padStart(2, '0')
+  return `${minutes}:${seconds}`
 }
 
 function getTrackLabel(track: ShakaTrack, index: number) {
@@ -136,8 +146,18 @@ export function PlayerDialog({
   const [playbackError, setPlaybackError] = useState('')
   const [audioTracks, setAudioTracks] = useState<ShakaTrack[]>([])
   const [textTracks, setTextTracks] = useState<ShakaTrack[]>([])
+  const [qualityTracks, setQualityTracks] = useState<ShakaTrack[]>([])
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [playbackRate, setPlaybackRate] = useState('1')
+  const [selectedQuality, setSelectedQuality] = useState('auto')
+  const [selectedTextId, setSelectedTextId] = useState('')
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [isMuted, setIsMuted] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement>(null)
+  const playerRef = useRef<ShakaPlayerInstance | null>(null)
   const lastSavedAt = useRef(0)
   const restoredTimeRef = useRef(false)
 
@@ -154,7 +174,9 @@ export function PlayerDialog({
     : null
 
   const source = stream?.video_url ?? ''
-  const isAdaptiveManifest = /\.(m3u8|mpd)(?:$|[?#])/i.test(source)
+  // URLs sem extensão conhecida também são tratadas como manifestos adaptativos.
+  // Isso cobre endpoints HLS/DASH assinados que não terminam em .m3u8 ou .mpd.
+  const isAdaptiveManifest = !/\.(mp4|m4v|webm|ogv)(?:$|[?#])/i.test(source)
 
   async function verify(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -211,20 +233,35 @@ export function PlayerDialog({
       return
     }
 
+    // Captura uma referência não nula para uso dentro das funções assíncronas.
+    const activeVideo = video
+
     let cancelled = false
-    let player: ShakaPlayerInstance | null = null
 
     setPlaybackError('')
     setAudioTracks([])
     setTextTracks([])
+    setQualityTracks([])
+    setSelectedQuality('auto')
+    setSelectedTextId('')
+    setPlaybackRate('1')
+    setIsPlaying(false)
+    setIsMuted(false)
+    setCurrentTime(0)
+    setDuration(0)
+    activeVideo.playbackRate = 1
+    activeVideo.muted = false
+    setSettingsOpen(false)
     restoredTimeRef.current = false
     lastSavedAt.current = 0
 
-    const refreshTracks: EventListener = () => {
-      if (!player) return
+    const refreshTracks = () => {
+      const currentPlayer = playerRef.current
+      if (!currentPlayer) return
 
-      setAudioTracks(player.getAudioTracks())
-      setTextTracks(player.getTextTracks())
+      setAudioTracks(currentPlayer.getAudioTracks())
+      setTextTracks(currentPlayer.getTextTracks())
+      setQualityTracks(currentPlayer.getVariantTracks())
     }
 
     const handlePlayerError: EventListener = (event) => {
@@ -259,33 +296,36 @@ export function PlayerDialog({
             throw new Error('Navegador incompatível com Shaka Player.')
           }
 
-          player = new shaka.Player(video)
+          const currentPlayer = new shaka.Player(activeVideo)
+          playerRef.current = currentPlayer
 
-          player.addEventListener('error', handlePlayerError)
-          player.addEventListener('trackschanged', refreshTracks)
-          player.addEventListener('variantchanged', refreshTracks)
+          currentPlayer.addEventListener('error', handlePlayerError)
+          currentPlayer.addEventListener('trackschanged', refreshTracks)
+          currentPlayer.addEventListener('variantchanged', refreshTracks)
 
           // Mantém a adaptação automática de qualidade.
-          player.configure({
+          currentPlayer.configure({
             streaming: {
               bufferingGoal: 30,
               rebufferingGoal: 2,
             },
           })
 
-          await player.load(
+          await currentPlayer.load(
             source,
             initialTime > 0 ? initialTime : undefined,
           )
 
           if (cancelled) return
 
+          // Inicia sempre sem legendas selecionadas automaticamente.
+          currentPlayer.setTextTrackVisibility(false)
           refreshTracks()
           setPlaybackError('')
         } else {
           // MP4 e outras fontes progressivas compatíveis com o navegador.
-          video.src = source
-          video.load()
+          activeVideo.src = source
+          activeVideo.load()
         }
       } catch (error) {
         console.error('[IBStreaming Shaka] Falha ao iniciar:', error)
@@ -298,7 +338,7 @@ export function PlayerDialog({
       }
     }
 
-    video.onerror = () => {
+    activeVideo.onerror = () => {
       if (!cancelled) {
         setPlaybackError(
           'O navegador não conseguiu abrir esta fonte. Confira o endereço, o formato e as permissões CORS.',
@@ -311,16 +351,19 @@ export function PlayerDialog({
     return () => {
       cancelled = true
 
-      video.pause()
-      video.onerror = null
-      video.removeAttribute('src')
-      video.load()
+      activeVideo.pause()
+      activeVideo.onerror = null
+      activeVideo.removeAttribute('src')
+      activeVideo.load()
 
-      if (player) {
-        player.removeEventListener('error', handlePlayerError)
-        player.removeEventListener('trackschanged', refreshTracks)
-        player.removeEventListener('variantchanged', refreshTracks)
-        void player.destroy()
+      const currentPlayer = playerRef.current
+      playerRef.current = null
+
+      if (currentPlayer) {
+        currentPlayer.removeEventListener('error', handlePlayerError)
+        currentPlayer.removeEventListener('trackschanged', refreshTracks)
+        currentPlayer.removeEventListener('variantchanged', refreshTracks)
+        void currentPlayer.destroy()
       }
     }
   }, [
@@ -333,51 +376,65 @@ export function PlayerDialog({
   ])
 
   function changeAudioTrack(id: string) {
-    const videoPlayer = videoRef.current
-    if (!videoPlayer) return
-
-    // O Shaka mantém as faixas no player associado ao vídeo.
+    const currentPlayer = playerRef.current
     const selected = audioTracks.find((track) => String(track.id) === id)
 
-    if (!selected) return
+    if (!currentPlayer || !selected) return
 
-    // A seleção é realizada pelo player Shaka.
-    void import('shaka-player').then((module) => {
-      const shaka = module as unknown as {
-        Player?: { get?: (video: HTMLVideoElement) => ShakaPlayerInstance | null }
-      }
-
-      const currentPlayer = shaka.Player?.get?.(videoPlayer)
-
-      if (currentPlayer) currentPlayer.selectAudioTrack(selected)
-    }).catch((error) => {
+    try {
+      currentPlayer.selectAudioTrack(selected)
+      setAudioTracks(currentPlayer.getAudioTracks())
+    } catch (error) {
       console.error('[IBStreaming] Falha ao selecionar áudio:', error)
-    })
+      setPlaybackError('Não foi possível alterar a faixa de áudio.')
+    }
+  }
+
+  function changeQuality(id: string) {
+    const currentPlayer = playerRef.current
+    if (!currentPlayer) return
+    try {
+      if (id === 'auto') {
+        currentPlayer.configure({ abr: { enabled: true } })
+        setSelectedQuality('auto')
+      } else {
+        const selected = qualityTracks.find((track) => String(track.id) === id)
+        if (!selected) return
+        currentPlayer.configure({ abr: { enabled: false } })
+        currentPlayer.selectVariantTrack(selected, true)
+        setSelectedQuality(id)
+      }
+    } catch (error) {
+      console.error('[IBStreaming] Falha ao selecionar qualidade:', error)
+      setPlaybackError('Não foi possível alterar a qualidade deste vídeo.')
+    }
   }
 
   function changeTextTrack(id: string) {
-    const videoPlayer = videoRef.current
-    if (!videoPlayer) return
+    const currentPlayer = playerRef.current
+    if (!currentPlayer) return
 
     const selected = id === ''
       ? null
       : textTracks.find((track) => String(track.id) === id) ?? null
 
-    void import('shaka-player').then((module) => {
-      const shaka = module as unknown as {
-        Player?: { get?: (video: HTMLVideoElement) => ShakaPlayerInstance | null }
+    try {
+      if (selected) {
+        currentPlayer.selectTextTrack(selected)
+        currentPlayer.setTextTrackVisibility(true)
+        setSelectedTextId(id)
+      } else {
+        currentPlayer.setTextTrackVisibility(false)
+        setSelectedTextId('')
       }
-
-      const currentPlayer = shaka.Player?.get?.(videoPlayer)
-
-      if (currentPlayer) currentPlayer.selectTextTrack(selected)
-    }).catch((error) => {
+      setTextTracks(currentPlayer.getTextTracks())
+    } catch (error) {
       console.error('[IBStreaming] Falha ao selecionar legenda:', error)
-    })
+      setPlaybackError('Não foi possível alterar as legendas.')
+    }
   }
 
   const activeAudio = audioTracks.find((track) => track.active)
-  const activeText = textTracks.find((track) => track.active)
 
   return (
     <div
@@ -418,14 +475,22 @@ export function PlayerDialog({
 
         <div className="bg-black">
           {playable && source && !officialUrl && !trailerUrl ? (
+            <div className="relative">
             <video
               ref={videoRef}
-              controls
               playsInline
+              disablePictureInPicture
               preload="metadata"
               aria-label={`Reproduzir ${title.title}`}
               className="aspect-video w-full"
+              onPlay={() => setIsPlaying(true)}
+              onTimeUpdate={(event) => {
+                setCurrentTime(event.currentTarget.currentTime)
+                setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)
+                void saveVideoProgress(event.currentTarget)
+              }}
               onLoadedMetadata={(event) => {
+                setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)
                 const video = event.currentTarget
 
                 if (
@@ -440,10 +505,8 @@ export function PlayerDialog({
 
                 restoredTimeRef.current = true
               }}
-              onTimeUpdate={(event) => {
-                void saveVideoProgress(event.currentTarget)
-              }}
               onPause={(event) => {
+                setIsPlaying(false)
                 void saveVideoProgress(event.currentTarget, true)
               }}
               onEnded={(event) => {
@@ -451,6 +514,76 @@ export function PlayerDialog({
                   .finally(onClearPlayback)
               }}
             />
+            <div className="flex flex-wrap items-center gap-3 bg-[#101315] px-4 py-3 text-white">
+              <button type="button" aria-label={isPlaying ? 'Pausar' : 'Reproduzir'} onClick={() => {
+                const video = videoRef.current
+                if (!video) return
+                if (video.paused) void video.play().catch(() => setPlaybackError('O navegador bloqueou o início da reprodução. Tente novamente.'))
+                else video.pause()
+              }} className="rounded-md p-2 hover:bg-white/10">
+                {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+              </button>
+              <span className="text-xs tabular-nums text-white/70">{formatPlayerTime(currentTime)}</span>
+              <input aria-label="Posição do vídeo" type="range" min={0} max={duration || 0} step={1} value={Math.min(currentTime, duration || 0)} onChange={(event) => {
+                const value = Number(event.target.value)
+                if (videoRef.current) videoRef.current.currentTime = value
+                setCurrentTime(value)
+              }} className="min-w-0 flex-1 accent-[#e6b85c]" />
+              <span className="text-xs tabular-nums text-white/70">{formatPlayerTime(duration)}</span>
+              <button type="button" aria-label={isMuted ? 'Ativar som' : 'Silenciar'} onClick={() => {
+                const video = videoRef.current
+                if (!video) return
+                video.muted = !video.muted
+                setIsMuted(video.muted)
+              }} className="rounded-md p-2 hover:bg-white/10">
+                {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+              </button>
+              <button type="button" aria-label="Tela cheia" onClick={() => {
+                const video = videoRef.current
+                if (video?.requestFullscreen) void video.requestFullscreen()
+              }} className="rounded-md p-2 hover:bg-white/10"><Maximize size={18} /></button>
+              <div className="relative">
+                <button type="button" aria-label="Mais configurações do player" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)} className="rounded-md p-2 hover:bg-white/10"><MoreVertical size={19} /></button>
+                {settingsOpen && (
+                  <div className="absolute bottom-12 right-0 z-40 w-[min(22rem,calc(100vw-2rem))] max-h-[min(75vh,34rem)] overflow-y-auto rounded-2xl border border-[#e6b85c]/20 bg-[#111516]/[.98] p-4 text-xs text-white shadow-[0_20px_60px_rgba(0,0,0,.65)] backdrop-blur-xl">
+                    <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-3">
+                      <div><p className="text-sm font-semibold text-white">Configurações do player</p><p className="mt-1 text-[11px] text-white/45">Personalize sua reprodução</p></div>
+                      <span className="rounded-full border border-[#e6b85c]/25 bg-[#e6b85c]/10 px-2 py-1 text-[10px] font-medium text-[#e6b85c]">IB</span>
+                    </div>
+                    <div className="space-y-2.5">
+                      <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
+                        <div className="mb-2 flex items-start gap-2.5"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><AudioLines size={16} /></span><div className="min-w-0 flex-1"><p className="font-semibold text-white">Áudio</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Selecionar idioma ou faixa disponível</p></div></div>
+                        <select aria-label="Selecionar áudio" value={activeAudio ? String(activeAudio.id) : (audioTracks[0] ? String(audioTracks[0].id) : '')} onChange={(event)=>changeAudioTrack(event.target.value)} disabled={audioTracks.length<2} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60 disabled:cursor-not-allowed disabled:opacity-70">
+                          {audioTracks.length ? audioTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{getTrackLabel(track,index)}</option>) : <option value="">Não disponível nesta fonte</option>}
+                        </select>
+                      </section>
+                      <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
+                        <div className="mb-2 flex items-start gap-2.5"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Captions size={16} /></span><div className="min-w-0 flex-1"><p className="font-semibold text-white">Legendas</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Ativar, desativar e escolher idioma</p></div></div>
+                        <select aria-label="Selecionar legendas" value={selectedTextId} onChange={(event)=>changeTextTrack(event.target.value)} disabled={!textTracks.length} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60 disabled:cursor-not-allowed disabled:opacity-70">
+                          <option value="">Desativadas</option>
+                          {textTracks.map((track,index)=><option key={track.id} value={String(track.id)}>{getTrackLabel(track,index)}</option>)}
+                          {!textTracks.length && <option value="" disabled>Não disponível nesta fonte</option>}
+                        </select>
+                      </section>
+                      <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
+                        <div className="mb-2 flex items-start gap-2.5"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Monitor size={16} /></span><div className="min-w-0 flex-1"><p className="font-semibold text-white">Qualidade</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">Automática ou resolução disponível</p></div></div>
+                        <select aria-label="Selecionar qualidade" value={selectedQuality} onChange={(event)=>changeQuality(event.target.value)} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60">
+                          <option value="auto">Automática (recomendado)</option>
+                          {Array.from(new Map(qualityTracks.map((track)=>[track.height ?? track.id,track])).values()).map((track)=><option key={track.id} value={String(track.id)}>{track.height ? `${track.height}p` : `Faixa ${track.id}`}</option>)}
+                        </select>
+                      </section>
+                      <section className="rounded-xl border border-white/[.08] bg-white/[.035] p-3">
+                        <div className="mb-2 flex items-start gap-2.5"><span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#e6b85c]/10 text-[#e6b85c]"><Gauge size={16} /></span><div className="min-w-0 flex-1"><p className="font-semibold text-white">Velocidade</p><p className="mt-0.5 text-[11px] leading-4 text-white/45">0,75x, normal, 1,25x, 1,5x e 2x</p></div></div>
+                        <select aria-label="Selecionar velocidade" value={playbackRate} onChange={(event)=>{const value=event.target.value;setPlaybackRate(value);if(videoRef.current)videoRef.current.playbackRate=Number(value)}} className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2.5 text-white outline-none transition focus:border-[#e6b85c]/60">
+                          <option value="0.75">0,75x</option><option value="1">Normal</option><option value="1.25">1,25x</option><option value="1.5">1,5x</option><option value="2">2x</option>
+                        </select>
+                      </section>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            </div>
           ) : officialUrl ? (
             <div className="grid aspect-video place-items-center p-6 text-center">
               <div className="max-w-md">
@@ -560,44 +693,7 @@ export function PlayerDialog({
           )}
         </div>
 
-        {playable && isAdaptiveManifest && (
-          <div className="flex flex-wrap gap-4 border-t border-white/[.08] px-5 py-3 sm:px-6">
-            {audioTracks.length > 1 && (
-              <label className="flex items-center gap-2 text-xs text-white/60">
-                Áudio
-                <select
-                  value={activeAudio ? String(activeAudio.id) : ''}
-                  onChange={(event) => changeAudioTrack(event.target.value)}
-                  className="max-w-40 rounded-md border border-white/10 bg-[#171b1d] px-2 py-1.5 text-xs text-white"
-                >
-                  {audioTracks.map((track, index) => (
-                    <option key={track.id} value={String(track.id)}>
-                      {getTrackLabel(track, index)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
 
-            {textTracks.length > 0 && (
-              <label className="flex items-center gap-2 text-xs text-white/60">
-                Legendas
-                <select
-                  value={activeText ? String(activeText.id) : ''}
-                  onChange={(event) => changeTextTrack(event.target.value)}
-                  className="max-w-40 rounded-md border border-white/10 bg-[#171b1d] px-2 py-1.5 text-xs text-white"
-                >
-                  <option value="">Desativadas</option>
-                  {textTracks.map((track, index) => (
-                    <option key={track.id} value={String(track.id)}>
-                      {getTrackLabel(track, index)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        )}
 
         {stream?.credit !== null && stream?.credit !== undefined && (
           <p className="border-t border-white/[.08] px-5 py-3 text-xs text-white/55 sm:px-6">

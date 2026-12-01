@@ -19,6 +19,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import type { TitleRecord } from './title-card'
 import { StreamingServicesAdmin } from './streaming-services'
+import { AdminUsers } from './admin-users'
 
 type Plan = {
   id: string
@@ -169,9 +170,11 @@ export function AdminPanel() {
   const [region, setRegion] = useState('BR')
   const [startDate, setStartDate] = useState(today())
   const [endDate, setEndDate] = useState('2030-12-31')
-  const [minPlan, setMinPlan] = useState('free')
+  const [minPlan, setMinPlan] = useState('premium')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null)
+  const [deleteNotice, setDeleteNotice] = useState('')
 
   // Fonte de vídeo
   const [videoUrl, setVideoUrl] = useState('')
@@ -185,6 +188,7 @@ export function AdminPanel() {
   const [channelKids, setChannelKids] = useState(false)
   const [channelStreamUrl, setChannelStreamUrl] = useState('')
   const [channelBusy, setChannelBusy] = useState(false)
+  const [channelDeleteBusyId, setChannelDeleteBusyId] = useState<string | null>(null)
   const [channelNotice, setChannelNotice] = useState('')
 
   // Programação
@@ -231,7 +235,7 @@ export function AdminPanel() {
     setRegion(nextRights?.regions?.join(', ') ?? 'BR')
     setStartDate(nextRights?.starts_on ?? today())
     setEndDate(nextRights?.ends_on ?? '2030-12-31')
-    setMinPlan(nextRights?.min_plan ?? 'free')
+    setMinPlan(nextRights?.min_plan ?? 'premium')
 
     const media = mediaRows.find(
       (entry) => entry.title_id === Number(id)
@@ -251,7 +255,7 @@ export function AdminPanel() {
     setRegion('BR')
     setStartDate(today())
     setEndDate('2030-12-31')
-    setMinPlan('free')
+    setMinPlan('premium')
     setVideoUrl('')
     setVideoCredit('')
     setNotice('')
@@ -370,6 +374,42 @@ export function AdminPanel() {
       )
     } finally {
       setBusy(false)
+    }
+  }
+
+  // Excluir título e seus dados relacionados
+  async function deleteTitle(item: TitleRecord) {
+    const confirmed = window.confirm(
+      `Excluir definitivamente "${item.title}"? Isso também removerá direitos, mídia, associações de streaming, itens de lista e progresso vinculados a este título.`
+    )
+
+    if (!confirmed) return
+
+    setDeleteBusyId(String(item.id))
+    setDeleteNotice('')
+
+    try {
+      const { error } = await supabase.rpc('delete_title_admin', {
+        p_title_id: item.id,
+      })
+
+      if (error) throw error
+
+      if (selected === String(item.id)) clearTitleForm()
+
+      setDeleteNotice(`"${item.title}" foi excluído com sucesso.`)
+      await Promise.all([
+        refreshTitles(),
+        refreshRights(),
+        refreshMedia(),
+      ])
+    } catch (error) {
+      console.error('Erro ao excluir título:', error)
+      setDeleteNotice(
+        'Não foi possível excluir o título. Confirme se sua conta é administradora e se a migração de exclusão segura foi aplicada.'
+      )
+    } finally {
+      setDeleteBusyId(null)
     }
   }
 
@@ -492,6 +532,42 @@ export function AdminPanel() {
       )
     } finally {
       setChannelBusy(false)
+    }
+  }
+
+  // Excluir canal e a programação vinculada (FK com ON DELETE CASCADE)
+  async function removeChannel(channel: Channel) {
+    const confirmed = window.confirm(
+      `Excluir definitivamente o canal "${channel.name}"? Os horários da programação vinculados a ele também serão removidos.`
+    )
+
+    if (!confirmed) return
+
+    setChannelDeleteBusyId(channel.id)
+    setChannelNotice('')
+
+    try {
+      const { error } = await supabase
+        .from('channels')
+        .delete()
+        .eq('id', channel.id)
+
+      if (error) throw error
+
+      if (channelId === channel.id) clearChannelForm()
+      if (scheduleChannelId === channel.id) {
+        setScheduleChannelId('')
+        setScheduleProgram('')
+        setEditingScheduleSlot(null)
+      }
+
+      setChannelNotice(`Canal "${channel.name}" excluído com sucesso.`)
+      await Promise.all([refreshChannels(), refreshChannelSchedule()])
+    } catch (error) {
+      console.error('Erro ao excluir canal:', error)
+      setChannelNotice('Não foi possível excluir o canal. Confira se sua conta tem permissão administrativa.')
+    } finally {
+      setChannelDeleteBusyId(null)
     }
   }
 
@@ -639,6 +715,8 @@ export function AdminPanel() {
           Acesso administrativo
         </span>
       </div>
+
+      <AdminUsers />
 
       {hasLoadError && (
         <div className="mb-6 rounded-xl border border-red-400/20 bg-red-500/[.07] p-4 text-sm text-red-200">
@@ -804,9 +882,6 @@ export function AdminPanel() {
                     {plan.name}
                   </option>
                 ))}
-                {!plans.some((plan) => plan.id === 'free') && (
-                  <option value="free">Free</option>
-                )}
               </select>
             </label>
           </div>
@@ -871,6 +946,12 @@ export function AdminPanel() {
             </button>
           </div>
 
+          {deleteNotice && (
+            <p role="status" className="mt-4 text-xs leading-5 text-[#e7c981]">
+              {deleteNotice}
+            </p>
+          )}
+
           <div className="mt-5 flex max-h-[580px] flex-col gap-2 overflow-y-auto">
             {titles.map((item) => {
               const itemRights = rights.find(
@@ -878,35 +959,51 @@ export function AdminPanel() {
               )
 
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => chooseTitle(String(item.id))}
-                  className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition ${
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-3 transition ${
                     selected === String(item.id)
                       ? 'border-[#e6b85c]/30 bg-[#e6b85c]/[.06]'
-                      : 'border-white/[.06] bg-[#0c0f10] hover:border-white/15'
+                      : 'border-white/[.06] bg-[#0c0f10]'
                   }`}
                 >
-                  <span className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => chooseTitle(String(item.id))}
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <span className="block truncate text-sm font-medium text-white/85">
                       {item.title}
                     </span>
                     <span className="mt-1 block truncate text-[11px] text-white/40">
                       {item.year} · {item.genre} · {item.type}
                     </span>
-                  </span>
+                    <span
+                      className={`mt-1 inline-flex rounded-full px-2 py-1 text-[9px] ${
+                        itemRights
+                          ? 'bg-[#335b4a]/30 text-[#99d3ae]'
+                          : 'bg-[#71432d]/30 text-[#e7b18b]'
+                      }`}
+                    >
+                      {itemRights ? 'Com direitos' : 'Sem direitos'}
+                    </span>
+                  </button>
 
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-1 text-[9px] ${
-                      itemRights
-                        ? 'bg-[#335b4a]/30 text-[#99d3ae]'
-                        : 'bg-[#71432d]/30 text-[#e7b18b]'
-                    }`}
+                  <button
+                    type="button"
+                    title={`Excluir ${item.title}`}
+                    aria-label={`Excluir ${item.title}`}
+                    disabled={deleteBusyId !== null}
+                    onClick={() => deleteTitle(item)}
+                    className="grid size-9 shrink-0 place-items-center rounded-lg text-white/45 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-40"
                   >
-                    {itemRights ? 'Com direitos' : 'Sem direitos'}
-                  </span>
-                </button>
+                    {deleteBusyId === String(item.id) ? (
+                      <LoaderCircle size={15} className="animate-spin" />
+                    ) : (
+                      <Trash2 size={15} />
+                    )}
+                  </button>
+                </div>
               )
             })}
 
@@ -1108,28 +1205,51 @@ export function AdminPanel() {
             )}
           </form>
 
+          {channelNotice && (
+            <p role="status" className="mt-3 text-xs leading-5 text-[#e7c981]">
+              {channelNotice}
+            </p>
+          )}
+
           <div className="mt-6 flex flex-col gap-2">
             {channels.map((channel) => (
-              <button
-                type="button"
+              <div
                 key={channel.id}
-                onClick={() => chooseChannel(channel.id)}
-                className={`flex items-center gap-3 rounded-xl border px-3 py-3 text-left ${
+                className={`flex items-center gap-2 rounded-xl border px-3 py-3 ${
                   channelId === channel.id
                     ? 'border-[#e6b85c]/30 bg-[#e6b85c]/[.06]'
                     : 'border-white/[.06] bg-[#0c0f10]'
                 }`}
               >
-                <Tv size={17} className="text-[#e6b85c]" />
+                <button
+                  type="button"
+                  onClick={() => chooseChannel(channel.id)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <Tv size={17} className="shrink-0 text-[#e6b85c]" />
+                  <span className="min-w-0 flex-1 truncate text-sm text-white/85">
+                    {channel.name}
+                  </span>
+                  <span className="shrink-0 text-[10px] text-white/40">
+                    {channel.kids ? 'Infantil' : 'Geral'}
+                  </span>
+                </button>
 
-                <span className="min-w-0 flex-1 truncate text-sm text-white/85">
-                  {channel.name}
-                </span>
-
-                <span className="text-[10px] text-white/40">
-                  {channel.kids ? 'Infantil' : 'Geral'}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  title={`Excluir canal ${channel.name}`}
+                  aria-label={`Excluir canal ${channel.name}`}
+                  disabled={channelDeleteBusyId !== null}
+                  onClick={() => removeChannel(channel)}
+                  className="grid size-9 shrink-0 place-items-center rounded-lg text-white/45 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-40"
+                >
+                  {channelDeleteBusyId === channel.id ? (
+                    <LoaderCircle size={15} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={15} />
+                  )}
+                </button>
+              </div>
             ))}
 
             {!channels.length && (
