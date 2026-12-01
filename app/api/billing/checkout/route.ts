@@ -26,7 +26,7 @@ export async function POST() {
     if (authError || !user) {
       return NextResponse.json({ error: 'Faça login para continuar.' }, { status: 401 })
     }
-    if (!user.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email)) {
+    if (!user.email || !user.email_confirmed_at || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email)) {
       return NextResponse.json({ error: 'A conta precisa ter um e-mail válido confirmado.' }, { status: 400 })
     }
 
@@ -69,6 +69,9 @@ export async function POST() {
       .single()
 
     if (insertError || !pending) {
+      if (insertError?.code === '23505') {
+        return NextResponse.json({ error: 'Já existe uma tentativa de assinatura em andamento.' }, { status: 409 })
+      }
       console.error('[IBStreaming checkout] Could not persist attempt:', insertError?.code)
       return NextResponse.json({ error: 'Não foi possível iniciar a assinatura.' }, { status: 503 })
     }
