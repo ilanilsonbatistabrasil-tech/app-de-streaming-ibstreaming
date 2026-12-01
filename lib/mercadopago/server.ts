@@ -123,7 +123,15 @@ export function verifyMercadoPagoWebhookSignature(input: {
 
   const timestamp = fields.ts
   const receivedSignature = fields.v1
-  if (!timestamp || !receivedSignature || !/^[a-fA-F0-9]{64}$/.test(receivedSignature)) {
+  if (!timestamp || !/^\\d{10,16}$/.test(timestamp) || !receivedSignature || !/^[a-fA-F0-9]{64}$/.test(receivedSignature)) {
+    return false
+  }
+
+  // Os Webhooks do Mercado Pago podem apresentar ts em segundos ou milissegundos,
+  // conforme o produto integrado. Normalize para milissegundos e limite replay.
+  const parsedTimestamp = Number(timestamp)
+  const timestampMs = timestamp.length <= 10 ? parsedTimestamp * 1000 : parsedTimestamp
+  if (!Number.isSafeInteger(timestampMs) || Math.abs(Date.now() - timestampMs) > 5 * 60 * 1000) {
     return false
   }
 
