@@ -40,23 +40,36 @@ export async function POST(request: NextRequest) {
 
   try {
     const admin = createAdminClient()
-    const { error: eventError } = await admin
+    const { data: priorEvent, error: priorEventError } = await admin
       .from('mercadopago_webhook_events')
-      .insert({
-        request_id: requestId,
-        resource_id: dataId,
-        event_type: eventType,
-        action: action || null,
-        processing_status: 'processing',
-        attempt_count: 1,
-      })
+      .select('processing_status,attempt_count')
+      .eq('request_id', requestId)
+      .maybeSingle()
 
-    if (eventError) {
-      if (eventError.code === '23505') {
-        return NextResponse.json({ received: true, duplicate: true }, { status: 200 })
-      }
-      throw new Error('Não foi possível registrar o evento recebido.')
+    if (priorEventError) throw new Error('Não foi possível consultar o histórico do webhook.')
+    if (priorEvent?.processing_status === 'processed' || priorEvent?.processing_status === 'processing') {
+      return NextResponse.json({ received: true, duplicate: true }, { status: 200 })
     }
+
+    const eventWrite = priorEvent
+      ? await admin.from('mercadopago_webhook_events').update({
+          resource_id: dataId,
+          event_type: eventType,
+          action: action || null,
+          processing_status: 'processing',
+          attempt_count: (priorEvent.attempt_count ?? 0) + 1,
+          last_error: null,
+        }).eq('request_id', requestId)
+      : await admin.from('mercadopago_webhook_events').insert({
+          request_id: requestId,
+          resource_id: dataId,
+          event_type: eventType,
+          action: action || null,
+          processing_status: 'processing',
+          attempt_count: 1,
+        })
+
+    if (eventWrite.error) throw new Error('Não foi possível registrar o evento recebido.')
 
     if (eventType === 'subscription_preapproval') {
       const preapproval = await getPreapproval(dataId)
@@ -124,18 +137,26 @@ export async function POST(request: NextRequest) {
 
       if (paymentError) throw new Error('Não foi possível registrar o pagamento.')
 
-      const { data: preapproval, error: preapprovalError } = await admin
-        .from('billing_subscriptions')
-        .select('status,next_payment_at')
-        .eq('id', subscription.id)
-        .single()
-
-      if (preapprovalError || preapproval?.status !== 'authorized') {
+      const providerSubscription = await getPreapproval(payment.preapproval_id)
+      if (providerSubscription.status !== 'authorized') {
         throw new Error('Pagamento aprovado, mas a assinatura ainda não está autorizada.')
       }
 
+      const { error: syncSubscriptionError } = await admin
+        .from('billing_subscriptions')
+        .update({
+          status: 'authorized',
+          next_payment_at: providerSubscription.next_payment_date ?? null,
+          authorized_at: new Date().toISOString(),
+          last_verified_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', subscription.id)
+
+      if (syncSubscriptionError) throw new Error('Não foi possível confirmar o estado da assinatura.')
+
       const paidAt = payment.date_approved ?? new Date().toISOString()
-      const periodEnd = preapproval.next_payment_at ?? null
+      const periodEnd = providerSubscription.next_payment_date ?? null
       const { error: entitlementError } = await admin
         .from('accounts')
         .update({ plan_id: IBSTREAMING_PREMIUM_PLAN.id })
