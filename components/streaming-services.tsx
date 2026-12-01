@@ -76,6 +76,7 @@ export function StreamingServicesAdmin() {
   const [serviceId, setServiceId] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [deleteBusyId, setDeleteBusyId] = useState<number | null>(null)
 
   async function addService(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -111,10 +112,32 @@ export function StreamingServicesAdmin() {
     await refreshServices()
   }
 
+  async function deleteService(service: Service) {
+    const linkedCount = links.filter((link) => link.service_id === service.id).length
+    const detail = linkedCount > 0
+      ? `\n\nTambém serão removidos ${linkedCount} vínculo(s) deste serviço com títulos. Os títulos continuarão no catálogo.`
+      : '\n\nNenhum título está vinculado a este serviço.'
+    if (!window.confirm(`Excluir o serviço "${service.name}" permanentemente?${detail}\n\nEsta ação não pode ser desfeita.`)) return
+
+    setDeleteBusyId(service.id)
+    setNotice('')
+    const { data, error } = await supabase.rpc('delete_streaming_service_admin', { p_service_id: service.id })
+    setDeleteBusyId(null)
+    if (error) {
+      setNotice(error.message.includes('42501')
+        ? 'Apenas administradores podem excluir serviços.'
+        : 'Não foi possível excluir o serviço. Atualize a página e tente novamente.')
+      return
+    }
+    if (Number(serviceId) === service.id) setServiceId('')
+    setNotice(`${service.name} foi excluído com sucesso. ${Number(data ?? 0)} vínculo(s) removido(s); os títulos foram preservados.`)
+    await Promise.all([refreshServices(), refreshLinks()])
+  }
+
   return <section className="mt-8 rounded-2xl border border-white/[.08] bg-[#111416] p-5 sm:p-7">
     <div className="mb-5 flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-[#e6b85c]/10 text-[#e6b85c]"><ShieldCheck size={19} /></span><div><h2 className="font-semibold text-white">Serviços de streaming</h2><p className="mt-1 text-xs text-white/45">Cadastre plataformas e associe títulos já existentes no catálogo.</p></div></div>
     <div className="grid gap-6 lg:grid-cols-2">
-      <form onSubmit={addService} className="grid content-start gap-3"><label className="text-xs text-white/60">Novo serviço<input className="field-dark mt-2" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nome da plataforma" required maxLength={80} /></label><button disabled={busy} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#e6b85c] px-4 text-xs font-semibold text-[#16130b] disabled:opacity-50"><Plus size={15} />Cadastrar serviço</button><div className="mt-2 flex flex-col gap-2">{services.map((service) => <div key={service.id} className="flex items-center gap-3 rounded-lg border border-white/[.06] bg-[#0c0f10] px-3 py-2.5"><span className="min-w-0 flex-1 truncate text-sm text-white/80">{service.name}</span><span className="text-[10px] text-white/35">{service.active ? 'Ativo' : 'Inativo'}</span><button type="button" onClick={() => toggleService(service)} className="text-[10px] text-[#e6b85c]">{service.active ? 'Desativar' : 'Ativar'}</button></div>)}</div></form>
+      <form onSubmit={addService} className="grid content-start gap-3"><label className="text-xs text-white/60">Novo serviço<input className="field-dark mt-2" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nome da plataforma" required maxLength={80} /></label><button disabled={busy} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#e6b85c] px-4 text-xs font-semibold text-[#16130b] disabled:opacity-50"><Plus size={15} />Cadastrar serviço</button><div className="mt-2 flex flex-col gap-2">{services.map((service) => <div key={service.id} className="flex items-center gap-3 rounded-lg border border-white/[.06] bg-[#0c0f10] px-3 py-2.5"><span className="min-w-0 flex-1 truncate text-sm text-white/80">{service.name}</span><span className="text-[10px] text-white/35">{service.active ? 'Ativo' : 'Inativo'}</span><button type="button" onClick={() => toggleService(service)} disabled={deleteBusyId !== null} className="text-[10px] text-[#e6b85c] disabled:opacity-40">{service.active ? 'Desativar' : 'Ativar'}</button><button type="button" onClick={() => deleteService(service)} disabled={deleteBusyId !== null} aria-label={`Excluir serviço ${service.name}`} title="Excluir serviço" className="grid size-7 shrink-0 place-items-center rounded text-white/40 transition hover:bg-red-400/10 hover:text-red-300 disabled:opacity-40">{deleteBusyId === service.id ? <span className="size-3 animate-spin rounded-full border border-red-300/30 border-t-red-300" /> : <Trash2 size={14} />}</button></div>)}</div></form>
       <div className="grid content-start gap-4">
         <form onSubmit={assignTitle} className="grid gap-3"><label className="text-xs text-white/60">Título<select className="field-dark mt-2" value={titleId} onChange={(event) => setTitleId(event.target.value)} required><option value="">Selecione um título</option>{titles.map((title) => <option key={title.id} value={title.id}>{title.title}</option>)}</select></label><label className="text-xs text-white/60">Serviço<select className="field-dark mt-2" value={serviceId} onChange={(event) => setServiceId(event.target.value)} required><option value="">Selecione um serviço</option>{services.filter((service) => service.active).map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label><button disabled={busy || !titles.length || !services.length} className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#e6b85c] px-4 text-xs font-semibold text-[#16130b] disabled:opacity-50"><Save size={15} />Vincular título</button></form>
         <div className="max-h-64 space-y-2 overflow-y-auto">{links.map((link) => <div key={link.title_id + '-' + link.service_id} className="flex items-center gap-2 rounded-lg border border-white/[.06] bg-[#0c0f10] px-3 py-2 text-xs"><span className="min-w-0 flex-1 truncate text-white/75">{titles.find((title) => title.id === link.title_id)?.title ?? 'Título'}</span><span className="shrink-0 text-white/40">{services.find((service) => service.id === link.service_id)?.name ?? 'Serviço'}</span><button type="button" onClick={() => removeLink(link)} aria-label="Remover vínculo" className="grid size-7 place-items-center rounded text-white/40 hover:text-red-300"><Trash2 size={13} /></button></div>)}</div>
