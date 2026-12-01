@@ -19,6 +19,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import type { TitleRecord } from './title-card'
 import { StreamingServicesAdmin } from './streaming-services'
+import { AdminUsers } from './admin-users'
 
 type Plan = {
   id: string
@@ -169,7 +170,7 @@ export function AdminPanel() {
   const [region, setRegion] = useState('BR')
   const [startDate, setStartDate] = useState(today())
   const [endDate, setEndDate] = useState('2030-12-31')
-  const [minPlan, setMinPlan] = useState('free')
+  const [minPlan, setMinPlan] = useState('premium')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null)
@@ -234,7 +235,7 @@ export function AdminPanel() {
     setRegion(nextRights?.regions?.join(', ') ?? 'BR')
     setStartDate(nextRights?.starts_on ?? today())
     setEndDate(nextRights?.ends_on ?? '2030-12-31')
-    setMinPlan(nextRights?.min_plan ?? 'free')
+    setMinPlan(nextRights?.min_plan ?? 'premium')
 
     const media = mediaRows.find(
       (entry) => entry.title_id === Number(id)
@@ -254,7 +255,7 @@ export function AdminPanel() {
     setRegion('BR')
     setStartDate(today())
     setEndDate('2030-12-31')
-    setMinPlan('free')
+    setMinPlan('premium')
     setVideoUrl('')
     setVideoCredit('')
     setNotice('')
@@ -715,6 +716,8 @@ export function AdminPanel() {
         </span>
       </div>
 
+      <AdminUsers />
+
       {hasLoadError && (
         <div className="mb-6 rounded-xl border border-red-400/20 bg-red-500/[.07] p-4 text-sm text-red-200">
           Alguns dados não puderam ser carregados. Verifique a conexão com o Supabase e as permissões RLS. Você pode tentar atualizar a página.
@@ -879,9 +882,6 @@ export function AdminPanel() {
                     {plan.name}
                   </option>
                 ))}
-                {!plans.some((plan) => plan.id === 'free') && (
-                  <option value="free">Free</option>
-                )}
               </select>
             </label>
           </div>
