@@ -173,7 +173,7 @@ export function StreamingApp() {
     return data ?? []
   })
   useEffect(() => {
-    if (account && account.plan_id !== 'premium' && account.role !== 'admin') {
+    if (account?.plan_id !== 'premium' && account?.role !== 'admin') {
       setPlayerChannel(null)
     }
   }, [account?.plan_id, account?.role])
