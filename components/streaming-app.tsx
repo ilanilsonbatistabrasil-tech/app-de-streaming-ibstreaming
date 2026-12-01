@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import Image from 'next/image'
 import type { User } from '@supabase/supabase-js'
-import { Bookmark, Check, ChevronDown, CircleHelp, Clapperboard, Film, LogOut, Menu, Play, Radio, Search, Shield, Sparkles, UserRound, X } from 'lucide-react'
+import { Bookmark, Check, ChevronDown, CircleHelp, Clapperboard, Film, LockKeyhole, LogOut, Menu, Play, Radio, Search, Shield, Sparkles, UserRound, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { AuthScreen } from './auth-screen'
 import { ProfilePicker } from './profile-picker'
@@ -18,7 +18,7 @@ import { PremiumSubscriptionCard } from './premium-subscription-card'
 
 const supabase = createClient()
 type Profile = { id: string; name: string; kids: boolean }
-type Account = { id: string; name: string; role: string; plan_id: string }
+type Account = { id: string; name: string; role: string; plan_id: string | null }
 type SavedRow = { title_id: number; added_at: string }
 type ProgressRow = { title_id: number; percent: number; updated_at: string }
 type Channel = { id: string; name: string; kids: boolean; stream_url: string | null }
@@ -28,12 +28,28 @@ type View = 'inicio' | 'lista' | 'ao-vivo' | 'admin'
 export type StreamResult = { status: string; video_url: string | null; credit: number | string | null }
 
 const streamMessages: Record<string, string> = {
-  plano: 'Seu plano não inclui este título',
+  plano: 'Assine o IBSTREAMING Premium para assistir a filmes, séries e outros conteúdos.',
   infantil: 'Indisponível no perfil infantil',
   pin: 'Digite o PIN do perfil',
   indisponivel: 'Indisponível na sua região',
   sem_video: 'Vídeo ainda não cadastrado',
   erro: 'Não foi possível validar o acesso ao vídeo. O player continua aberto; tente novamente.',
+}
+
+function PremiumAccessGate({ feature }: { feature: string }) {
+  return <>
+    <section className="mx-auto max-w-4xl px-5 py-16 text-center sm:py-20">
+      <div className="mx-auto grid size-14 place-items-center rounded-2xl border border-[#e6b85c]/25 bg-[#e6b85c]/10 text-[#e6b85c]">
+        <LockKeyhole size={24} />
+      </div>
+      <p className="mt-6 text-[10px] font-semibold uppercase tracking-[.2em] text-[#e6b85c]">IBSTREAMING Premium</p>
+      <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Conteúdo exclusivo para assinantes</h1>
+      <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/55">
+        {feature} está disponível somente para assinantes Premium. Assine para liberar os canais ao vivo, filmes e séries.
+      </p>
+    </section>
+    <PremiumSubscriptionCard active={false} />
+  </>
 }
 
 function SectionHeading({ eyebrow, title, trailing }: { eyebrow: string; title: string; trailing?: React.ReactNode }) {
@@ -113,11 +129,12 @@ export function StreamingApp() {
   useEffect(() => {
     console.info('[IBStreaming login] Estado de autenticação', { loading: authLoading, hasUser: Boolean(user), hasError: Boolean(authError) })
   }, [authLoading, user, authError])
-  const { data: account } = useSWR<Account | null>(userId ? ['account', userId] : null, async () => {
+  const { data: account, isLoading: accountLoading } = useSWR<Account | null>(userId ? ['account', userId] : null, async () => {
     const { data, error } = await supabase.from('accounts').select('id,name,role,plan_id').eq('id', userId).maybeSingle()
     if (error) return null
     return data
   })
+  const hasPremiumAccess = account?.plan_id === 'premium' || account?.role === 'admin'
   const { data: profiles = [], isLoading: profilesLoading, mutate: refreshProfiles } = useSWR<Profile[]>(userId ? ['profiles', userId] : null, async () => {
     const { data, error } = await supabase.from('profiles').select('id,name,kids').order('created_at')
     if (error) throw error
@@ -145,16 +162,22 @@ export function StreamingApp() {
     if (error) throw error
     return data ?? []
   })
-  const { data: channels = [] } = useSWR<Channel[]>(userId ? 'channels' : null, async () => {
+  const { data: channels = [] } = useSWR<Channel[]>(userId && hasPremiumAccess ? ['channels', userId] : null, async () => {
     const { data, error } = await supabase.from('channels').select('id,name,kids,stream_url').order('name')
     if (error) throw error
     return data ?? []
   })
-  const { data: schedule = [] } = useSWR<Schedule[]>(userId ? 'channel-schedule' : null, async () => {
+  const { data: schedule = [] } = useSWR<Schedule[]>(userId && hasPremiumAccess ? ['channel-schedule', userId] : null, async () => {
     const { data, error } = await supabase.from('channel_schedule').select('channel_id,slot,program').order('slot')
     if (error) throw error
     return data ?? []
   })
+  useEffect(() => {
+    if (account && account.plan_id !== 'premium' && account.role !== 'admin') {
+      setPlayerChannel(null)
+    }
+  }, [account?.plan_id, account?.role])
+
   const savedIds = useMemo(() => savedRows.map((row) => row.title_id), [savedRows])
   const progressById = useMemo(() => new Map(progressRows.map((row) => [row.title_id, row.percent])), [progressRows])
   // Use o catálogo completo para que a busca/filtro da tela Explorar não esconda
@@ -413,7 +436,15 @@ export function StreamingApp() {
     </>}
 
     {view === 'lista' && <section className="mx-auto max-w-[1600px] px-5 pb-20 pt-9 sm:px-8 lg:px-12"><SectionHeading eyebrow="Sua coleção pessoal" title="Minha lista" trailing={<span className="text-xs text-white/40">{savedTitles.length} títulos</span>} />{savedTitles.length ? renderCards(savedTitles, true) : <EmptyState title="Sua lista ainda está vazia" description="Use o ícone de marcador nos títulos para guardar aqui o que quer assistir depois." />}</section>}
-    {view === 'ao-vivo' && <TvGuide channels={visibleChannels} schedule={schedule.filter((item) => visibleChannels.some((channel) => channel.id === item.channel_id))} onPlayChannel={(channel) => { if (!channel.stream_url) { showNotice(`O canal ${channel.name} ainda não possui uma URL de transmissão cadastrada.`); return } setPlayerChannel(channel) }} />}
+    {view === 'ao-vivo' && (accountLoading
+      ? <section className="mx-auto max-w-3xl px-5 py-24 text-center text-sm text-white/50">Validando sua assinatura…</section>
+      : !hasPremiumAccess
+        ? <PremiumAccessGate feature="A programação de TV ao vivo" />
+        : <TvGuide channels={visibleChannels} schedule={schedule.filter((item) => visibleChannels.some((channel) => channel.id === item.channel_id))} onPlayChannel={(channel) => {
+            if (!hasPremiumAccess) { showNotice('Assine o IBSTREAMING Premium para assistir aos canais ao vivo.'); return }
+            if (!channel.stream_url) { showNotice(`O canal ${channel.name} ainda não possui uma URL de transmissão cadastrada.`); return }
+            setPlayerChannel(channel)
+          }} />)}
     {view === 'admin' && (isAdmin ? <AdminPanel /> : <section className="mx-auto max-w-3xl px-5 py-24 text-center"><Shield size={28} className="mx-auto text-[#e6b85c]" /><h1 className="mt-4 text-2xl font-semibold text-white">Acesso restrito</h1><p className="mt-2 text-sm text-white/50">Esta área está disponível apenas para contas com role admin.</p></section>)}
 
     {playerChannel && <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setPlayerChannel(null) }}><section role="dialog" aria-modal="true" aria-labelledby="live-player-title" className="w-full max-w-5xl overflow-hidden rounded-2xl border border-white/10 bg-[#101315] shadow-2xl"><header className="flex items-center justify-between border-b border-white/[.08] px-5 py-4"><div><p className="text-[10px] font-semibold uppercase tracking-[.17em] text-[#e6b85c]">Transmissão ao vivo</p><h2 id="live-player-title" className="mt-1 text-base font-semibold text-white">{playerChannel.name}</h2></div><button type="button" onClick={() => setPlayerChannel(null)} aria-label="Fechar transmissão" className="grid size-9 place-items-center rounded-full text-white/50 hover:bg-white/[.08] hover:text-white"><X size={19} /></button></header><LiveChannelPlayer channel={playerChannel} onClose={() => setPlayerChannel(null)} /></section></div>}
