@@ -134,3 +134,23 @@ export function verifyMercadoPagoWebhookSignature(input: {
 
   return received.length === expected.length && timingSafeEqual(received, expected)
 }
+
+export type MercadoPagoPayment = {
+  id: number | string
+  status: string
+  transaction_amount: number
+  currency_id: string
+  date_approved?: string | null
+  preapproval_id?: string | null
+}
+
+export async function getPayment(paymentId: string): Promise<MercadoPagoPayment> {
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(paymentId)) {
+    throw new Error('Identificador de pagamento inválido.')
+  }
+
+  return mercadoPagoRequest<MercadoPagoPayment>(
+    `/v1/payments/${encodeURIComponent(paymentId)}`,
+    { method: 'GET' },
+  )
+}
