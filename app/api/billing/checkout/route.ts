@@ -8,6 +8,8 @@ import { createClient } from '@/lib/supabase/server'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+const EXPECTED_TEST_APPLICATION_ID = '3266420257552160'
+
 function appBaseUrl() {
   const value = process.env.IBSTREAMING_APP_URL
   if (!value) throw new Error('IBSTREAMING_APP_URL não está configurada.')
@@ -52,6 +54,27 @@ export async function POST() {
       }, { status: 409 })
     }
 
+    // Preview must never mix a real IBSTREAMING login with a Mercado Pago test seller.
+    // The Supabase user remains the account owner; only the payer identity sent to MP changes.
+    const isPreview = process.env.VERCEL_ENV === 'preview'
+    let mercadoPagoPayerEmail = user.email
+
+    if (isPreview) {
+      const configuredTestPayerEmail = process.env.MP_TEST_PAYER_EMAIL?.trim()
+      if (!configuredTestPayerEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(configuredTestPayerEmail)) {
+        return NextResponse.json({ error: 'O ambiente de testes ainda não está configurado. Defina o e-mail da conta compradora de teste do Mercado Pago.' }, { status: 503 })
+      }
+
+      const accessToken = process.env.MP_ACCESS_TOKEN ?? ''
+      const tokenIdentityMatch = accessToken.match(/^(APP_USR|TEST)-([0-9]+)-/)
+      if (!tokenIdentityMatch || tokenIdentityMatch[2] !== EXPECTED_TEST_APPLICATION_ID) {
+        console.error('[IBStreaming checkout] Preview Mercado Pago application mismatch.')
+        return NextResponse.json({ error: 'A integração de testes está vinculada a uma aplicação Mercado Pago diferente da esperada. O checkout foi bloqueado por segurança.' }, { status: 503 })
+      }
+
+      mercadoPagoPayerEmail = configuredTestPayerEmail
+    }
+
     const baseUrl = appBaseUrl()
     const idempotencyKey = randomUUID()
     const { data: pending, error: insertError } = await admin
@@ -60,7 +83,7 @@ export async function POST() {
         account_id: user.id,
         plan_id: IBSTREAMING_PREMIUM_PLAN.id,
         checkout_idempotency_key: idempotencyKey,
-        payer_email: user.email,
+        payer_email: mercadoPagoPayerEmail,
         status: 'pending',
         amount: IBSTREAMING_PREMIUM_PLAN.amount,
         currency: IBSTREAMING_PREMIUM_PLAN.currency,
@@ -78,7 +101,7 @@ export async function POST() {
 
     try {
       const preapproval = await createPremiumPreapproval({
-        payerEmail: user.email,
+        payerEmail: mercadoPagoPayerEmail,
         externalReference: user.id,
         backUrl: `${baseUrl}/?billing=return`,
         notificationUrl: `${baseUrl}/api/billing/webhook`,
