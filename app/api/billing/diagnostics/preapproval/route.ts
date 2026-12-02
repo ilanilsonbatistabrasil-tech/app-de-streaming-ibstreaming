@@ -6,10 +6,14 @@ import { createClient } from '@/lib/supabase/server'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+// Application configured by the user for this Mercado Pago test integration.
+const EXPECTED_TEST_APPLICATION_ID = '3266420257552160'
+const EXPECTED_TEST_SELLER_ID = '3832028484'
+const EXPECTED_TEST_BUYER_ID = '3832028456'
+
 /**
  * Read-only diagnostic for the signed-in owner of a billing attempt.
- * This endpoint is intentionally scoped to the authenticated account.
- * Never returns credentials or payer details; exposes the checkout URL only to the authenticated owner and never mutates billing data.
+ * Never returns credentials or payer email and never mutates billing data.
  */
 export async function GET(request: NextRequest) {
   const { data: { user }, error: authError } = await (await createClient()).auth.getUser()
@@ -45,19 +49,21 @@ export async function GET(request: NextRequest) {
       : { results: [] }
     const emailSearchMatch = (emailSearch.results ?? []).find((item) => item.id === preapprovalId)
 
-    // Read-only identity checks: confirm the token owner and the buyer attached to this preapproval.
-    // Never return the access token or the account's private profile details.
+    // Verify token ownership separately from the application recorded on the preapproval.
+    // Mercado Pago's /users/me identifies the seller account, not the application ID.
     const accessToken = process.env.MP_ACCESS_TOKEN
     let credentialIdentity: {
       verified: boolean
       accountMatchesCollector: boolean | null
       matchesExpectedTestSeller: boolean | null
       siteId: string | null
+      identityHttpStatus: number | null
     } = {
       verified: false,
       accountMatchesCollector: null,
       matchesExpectedTestSeller: null,
       siteId: null,
+      identityHttpStatus: null,
     }
 
     if (accessToken) {
@@ -66,6 +72,7 @@ export async function GET(request: NextRequest) {
         cache: 'no-store',
         headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
       })
+      credentialIdentity.identityHttpStatus = identityResponse.status
 
       if (identityResponse.ok) {
         const identity = await identityResponse.json() as { id?: number | string; site_id?: string }
@@ -73,16 +80,23 @@ export async function GET(request: NextRequest) {
         credentialIdentity = {
           verified: tokenAccountId !== null,
           accountMatchesCollector: tokenAccountId !== null && String(provider.collector_id ?? '') === tokenAccountId,
-          matchesExpectedTestSeller: tokenAccountId !== null && tokenAccountId === '3832028484',
+          matchesExpectedTestSeller: tokenAccountId !== null && tokenAccountId === EXPECTED_TEST_SELLER_ID,
           siteId: typeof identity.site_id === 'string' ? identity.site_id : null,
+          identityHttpStatus: identityResponse.status,
         }
       }
     }
 
     const payerId = (provider as typeof provider & { payer_id?: number | string }).payer_id
+    const observedApplicationId = provider.application_id == null ? null : String(provider.application_id)
 
     return NextResponse.json({
       readOnly: true,
+      expected: {
+        applicationId: EXPECTED_TEST_APPLICATION_ID,
+        sellerId: EXPECTED_TEST_SELLER_ID,
+        buyerId: EXPECTED_TEST_BUYER_ID,
+      },
       local: {
         status: subscription.status,
         amount: subscription.amount,
@@ -93,14 +107,12 @@ export async function GET(request: NextRequest) {
         status: provider.status,
         checkoutAvailable: Boolean(provider.init_point || provider.sandbox_init_point),
         // Only expose the checkout URL to the authenticated owner of this attempt.
-        // Prefer init_point: Mercado Pago uses it for test accounts as well.
         checkoutUrl: provider.init_point ?? provider.sandbox_init_point ?? null,
-        applicationId: provider.application_id ?? null,
+        applicationId: observedApplicationId,
+        applicationMatchesExpected: observedApplicationId === EXPECTED_TEST_APPLICATION_ID,
         collectorId: provider.collector_id ?? null,
         payerId: payerId == null ? null : String(payerId),
-        payerMatchesExpectedTestBuyer: payerId == null ? null : String(payerId) === '3832028456',
-        // The official GET /preapproval response does not include payer_email.
-        // Verify association through the documented payer_email search endpoint instead.
+        payerMatchesExpectedTestBuyer: payerId == null ? null : String(payerId) === EXPECTED_TEST_BUYER_ID,
         payerEmailSearchFoundThisPreapproval: Boolean(emailSearchMatch),
         payerEmailSearchPayerId: emailSearchMatch?.payer_id == null ? null : String(emailSearchMatch.payer_id),
         payerEmailSearchStatus: emailSearchMatch?.status ?? null,
@@ -109,6 +121,11 @@ export async function GET(request: NextRequest) {
         currency: provider.auto_recurring?.currency_id ?? null,
       },
       credentialIdentity,
+      interpretation: {
+        applicationIdSource: 'Mercado Pago GET /preapproval/{id}',
+        sellerIdentitySource: 'Mercado Pago GET /users/me',
+        note: 'A identidade do vendedor não comprova, sozinha, a identidade da aplicação. A comparação da aplicação é feita com o application_id retornado pelo Mercado Pago para esta assinatura.',
+      },
     })
   } catch (error) {
     console.error('[IBStreaming billing diagnostic] Provider lookup failed:', error instanceof Error ? error.message : 'unknown')
