@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic'
 
 /**
  * Read-only diagnostic for the signed-in owner of a billing attempt.
+ * This endpoint is intentionally scoped to the authenticated account.
  * Never returns credentials, payer details, checkout URLs, or mutates billing data.
  */
 export async function GET(request: NextRequest) {
