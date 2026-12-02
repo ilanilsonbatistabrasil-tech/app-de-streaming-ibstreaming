@@ -51,7 +51,9 @@ export async function GET(request: NextRequest) {
       mercadoPago: {
         id: provider.id,
         status: provider.status,
-        checkoutAvailable: Boolean(provider.init_point || provider.sandbox_init_point),
+        checkoutAvailable: Boolean(provider.sandbox_init_point),
+        // Only expose the sandbox checkout URL to the authenticated owner of this attempt.
+        checkoutUrl: provider.sandbox_init_point ?? null,
         applicationId: provider.application_id ?? null,
         collectorId: provider.collector_id ?? null,
         externalReferenceMatchesAccount: provider.external_reference === user.id,
