@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
   try {
     const provider = await getPreapproval(preapprovalId)
 
-    // Read-only identity check: confirm which Mercado Pago account owns MP_ACCESS_TOKEN.
+    // Read-only identity checks: confirm the token owner and the buyer attached to this preapproval.
     // Never return the access token or the account's private profile details.
     const accessToken = process.env.MP_ACCESS_TOKEN
     let credentialIdentity: {
@@ -75,6 +75,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const payerId = (provider as typeof provider & { payer_id?: number | string }).payer_id
+
     return NextResponse.json({
       readOnly: true,
       local: {
@@ -91,6 +93,8 @@ export async function GET(request: NextRequest) {
         checkoutUrl: provider.init_point ?? provider.sandbox_init_point ?? null,
         applicationId: provider.application_id ?? null,
         collectorId: provider.collector_id ?? null,
+        payerId: payerId == null ? null : String(payerId),
+        payerMatchesExpectedTestBuyer: payerId == null ? null : String(payerId) === '3832028456',
         externalReferenceMatchesAccount: provider.external_reference === user.id,
         amount: provider.auto_recurring?.transaction_amount ?? null,
         currency: provider.auto_recurring?.currency_id ?? null,
