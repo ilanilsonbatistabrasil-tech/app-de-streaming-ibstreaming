@@ -95,6 +95,9 @@ export async function GET(request: NextRequest) {
         collectorId: provider.collector_id ?? null,
         payerId: payerId == null ? null : String(payerId),
         payerMatchesExpectedTestBuyer: payerId == null ? null : String(payerId) === '3832028456',
+        payerEmailMatchesAccount: provider.payer_email && user.email
+          ? provider.payer_email.trim().toLowerCase() === user.email.trim().toLowerCase()
+          : null,
         externalReferenceMatchesAccount: provider.external_reference === user.id,
         amount: provider.auto_recurring?.transaction_amount ?? null,
         currency: provider.auto_recurring?.currency_id ?? null,
