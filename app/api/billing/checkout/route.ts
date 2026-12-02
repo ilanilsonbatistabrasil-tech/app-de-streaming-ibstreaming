@@ -61,7 +61,7 @@ export async function POST() {
 
     if (isPreview) {
       const configuredTestPayerEmail = process.env.MP_TEST_PAYER_EMAIL?.trim()
-      if (!configuredTestPayerEmail || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(configuredTestPayerEmail)) {
+      if (!configuredTestPayerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredTestPayerEmail)) {
         return NextResponse.json({ error: 'O ambiente de testes ainda não está configurado. Defina o e-mail da conta compradora de teste do Mercado Pago.' }, { status: 503 })
       }
 
