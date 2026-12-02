@@ -12,7 +12,18 @@ const EXPECTED_PAYER_ID = '3830737573'
 const EXPECTED_AMOUNT = 37.99
 const EXPECTED_CURRENCY = 'BRL'
 
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character] ?? character)
+}
+
 function page(message: string, status = 200) {
+  const safeMessage = escapeHtml(message)
   const html = `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -22,7 +33,7 @@ function page(message: string, status = 200) {
 </head>
 <body style="font-family:system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 20px;color:#171717">
 <h1 style="font-size:24px">IBSTREAMING — tentativa antiga de teste</h1>
-<p>${message}</p>
+<p>${safeMessage}</p>
 <form method="post">
 <input type="hidden" name="confirmCancel" value="yes">
 <button type="submit" style="background:#b42318;color:white;border:0;border-radius:8px;padding:12px 18px;font-size:16px;cursor:pointer">Cancelar tentativa antiga e liberar novo teste</button>
@@ -149,10 +160,21 @@ export async function POST(request: NextRequest) {
         },
         body: JSON.stringify({ status: 'canceled' }),
       })
-      const canceled = await cancelResponse.json().catch(() => null) as { status?: string } | null
-      if (!cancelResponse.ok || !['canceled', 'cancelled'].includes(canceled?.status ?? '')) {
-        console.error('[IBStreaming test cleanup] Mercado Pago cancel failed:', cancelResponse.status)
-        return page('O Mercado Pago não confirmou o cancelamento. O registro local continua pendente e nenhuma alteração local foi feita.', 502)
+      const cancelPayload = await cancelResponse.json().catch(() => null) as {
+        status?: string
+        message?: string
+        error?: string
+        cause?: Array<{ code?: string | number; description?: string }>
+      } | null
+      const providerError = [
+        cancelPayload?.message,
+        cancelPayload?.error,
+        ...(cancelPayload?.cause ?? []).map((item) => [item.code, item.description].filter(Boolean).join(': ')),
+      ].filter(Boolean).join(' | ').slice(0, 500)
+
+      if (!cancelResponse.ok || !['canceled', 'cancelled'].includes(cancelPayload?.status ?? '')) {
+        console.error('[IBStreaming test cleanup] Mercado Pago cancel failed:', cancelResponse.status, providerError || 'no provider message')
+        return page(`O Mercado Pago respondeu HTTP ${cancelResponse.status} ao cancelar. ${providerError || 'Não foi retornado um motivo específico.'} O registro local continua pendente e nenhuma alteração local foi feita.`, 502)
       }
     } else if (!['canceled', 'cancelled'].includes(provider.status ?? '')) {
       return page('A assinatura não está pendente nem cancelada no Mercado Pago. Por segurança, nenhuma alteração foi realizada.', 409)
