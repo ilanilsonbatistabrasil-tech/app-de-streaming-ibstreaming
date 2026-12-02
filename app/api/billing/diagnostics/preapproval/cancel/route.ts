@@ -158,7 +158,7 @@ export async function POST(request: NextRequest) {
           Accept: 'application/json',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ status: 'canceled' }),
+        body: JSON.stringify({ status: 'cancelled' }),
       })
       const cancelPayload = await cancelResponse.json().catch(() => null) as {
         status?: string
