@@ -57,14 +57,22 @@ export async function GET(request: NextRequest) {
       accountMatchesCollector: boolean | null
       matchesExpectedTestSeller: boolean | null
       siteId: string | null
-      identityHttpStatus: number | null
+      identityHttpStatus: number | null,
+      tokenClientId: string | null
     } = {
       verified: false,
       accountMatchesCollector: null,
       matchesExpectedTestSeller: null,
       siteId: null,
       identityHttpStatus: null,
+      tokenClientId: null,
     }
+
+    // Mercado Pago token formats may expose the non-secret Client ID segment.
+    // Return only that identifier, never the Access Token or its secret suffix.
+    const tokenIdentityMatch = accessToken?.match(/^(APP_USR|TEST)-([0-9]+)-/)
+    const tokenClientId = tokenIdentityMatch?.[2] ?? null
+    credentialIdentity.tokenClientId = tokenClientId
 
     if (accessToken) {
       const identityResponse = await fetch('https://api.mercadopago.com/users/me', {
@@ -83,6 +91,7 @@ export async function GET(request: NextRequest) {
           matchesExpectedTestSeller: tokenAccountId !== null && tokenAccountId === EXPECTED_TEST_SELLER_ID,
           siteId: typeof identity.site_id === 'string' ? identity.site_id : null,
           identityHttpStatus: identityResponse.status,
+          tokenClientId,
         }
       }
     }
