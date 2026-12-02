@@ -41,6 +41,40 @@ export async function GET(request: NextRequest) {
   try {
     const provider = await getPreapproval(preapprovalId)
 
+    // Read-only identity check: confirm which Mercado Pago account owns MP_ACCESS_TOKEN.
+    // Never return the access token or the account's private profile details.
+    const accessToken = process.env.MP_ACCESS_TOKEN
+    let credentialIdentity: {
+      verified: boolean
+      accountMatchesCollector: boolean | null
+      matchesExpectedTestSeller: boolean | null
+      siteId: string | null
+    } = {
+      verified: false,
+      accountMatchesCollector: null,
+      matchesExpectedTestSeller: null,
+      siteId: null,
+    }
+
+    if (accessToken) {
+      const identityResponse = await fetch('https://api.mercadopago.com/users/me', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      })
+
+      if (identityResponse.ok) {
+        const identity = await identityResponse.json() as { id?: number | string; site_id?: string }
+        const tokenAccountId = identity.id == null ? null : String(identity.id)
+        credentialIdentity = {
+          verified: tokenAccountId !== null,
+          accountMatchesCollector: tokenAccountId !== null && String(provider.collector_id ?? '') === tokenAccountId,
+          matchesExpectedTestSeller: tokenAccountId !== null && tokenAccountId === '3832028484',
+          siteId: typeof identity.site_id === 'string' ? identity.site_id : null,
+        }
+      }
+    }
+
     return NextResponse.json({
       readOnly: true,
       local: {
@@ -61,6 +95,7 @@ export async function GET(request: NextRequest) {
         amount: provider.auto_recurring?.transaction_amount ?? null,
         currency: provider.auto_recurring?.currency_id ?? null,
       },
+      credentialIdentity,
     })
   } catch (error) {
     console.error('[IBStreaming billing diagnostic] Provider lookup failed:', error instanceof Error ? error.message : 'unknown')
