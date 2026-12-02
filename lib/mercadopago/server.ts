@@ -89,6 +89,11 @@ export async function createPremiumPreapproval(
   })
 }
 
+export async function searchPreapprovalsByPayerEmail(payerEmail: string): Promise<{ results?: Array<{ id?: string; payer_id?: number | string; status?: string }> }> {
+  const params = new URLSearchParams({ payer_email: payerEmail, limit: '100', offset: '0' })
+  return mercadoPagoRequest(`/preapproval/search?${params.toString()}`, { method: 'GET' })
+}
+
 export async function getPreapproval(
   preapprovalId: string,
 ): Promise<MercadoPagoPreapproval> {
