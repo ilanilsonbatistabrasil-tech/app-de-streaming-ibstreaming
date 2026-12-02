@@ -12,6 +12,12 @@ export type MercadoPagoPreapproval = {
   sandbox_init_point?: string
   external_reference?: string
   next_payment_date?: string
+  application_id?: number | string
+  collector_id?: number | string
+  auto_recurring?: {
+    transaction_amount?: number
+    currency_id?: string
+  }
 }
 
 export type CreatePremiumPreapprovalInput = {
