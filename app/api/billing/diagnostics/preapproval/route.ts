@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 /**
  * Read-only diagnostic for the signed-in owner of a billing attempt.
  * This endpoint is intentionally scoped to the authenticated account.
- * Never returns credentials, payer details, or checkout URLs, and never mutates billing data.
+ * Never returns credentials or payer details; exposes the checkout URL only to the authenticated owner and never mutates billing data.
  */
 export async function GET(request: NextRequest) {
   const { data: { user }, error: authError } = await (await createClient()).auth.getUser()
@@ -51,9 +51,10 @@ export async function GET(request: NextRequest) {
       mercadoPago: {
         id: provider.id,
         status: provider.status,
-        checkoutAvailable: Boolean(provider.sandbox_init_point),
-        // Only expose the sandbox checkout URL to the authenticated owner of this attempt.
-        checkoutUrl: provider.sandbox_init_point ?? null,
+        checkoutAvailable: Boolean(provider.init_point || provider.sandbox_init_point),
+        // Only expose the checkout URL to the authenticated owner of this attempt.
+        // Prefer init_point: Mercado Pago uses it for test accounts as well.
+        checkoutUrl: provider.init_point ?? provider.sandbox_init_point ?? null,
         applicationId: provider.application_id ?? null,
         collectorId: provider.collector_id ?? null,
         externalReferenceMatchesAccount: provider.external_reference === user.id,
