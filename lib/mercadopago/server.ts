@@ -14,6 +14,7 @@ export type MercadoPagoPreapproval = {
   next_payment_date?: string
   application_id?: number | string
   collector_id?: number | string
+  payer_email?: string
   auto_recurring?: {
     transaction_amount?: number
     currency_id?: string
