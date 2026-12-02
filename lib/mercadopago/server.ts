@@ -123,7 +123,7 @@ export function verifyMercadoPagoWebhookSignature(input: {
 
   const timestamp = fields.ts
   const receivedSignature = fields.v1
-  if (!timestamp || !/^\\d{10,16}$/.test(timestamp) || !receivedSignature || !/^[a-fA-F0-9]{64}$/.test(receivedSignature)) {
+  if (!timestamp || !/^[0-9]{10,16}$/.test(timestamp) || !receivedSignature || !/^[a-fA-F0-9]{64}$/.test(receivedSignature)) {
     return false
   }
 
