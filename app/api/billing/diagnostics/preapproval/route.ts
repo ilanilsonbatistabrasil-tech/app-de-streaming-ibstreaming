@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getPreapproval } from '@/lib/mercadopago/server'
+import { getPreapproval, searchPreapprovalsByPayerEmail } from '@/lib/mercadopago/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
   const admin = createAdminClient()
   const { data: subscription, error: lookupError } = await admin
     .from('billing_subscriptions')
-    .select('id,account_id,provider_preapproval_id,status,amount,currency')
+    .select('id,account_id,provider_preapproval_id,status,amount,currency,payer_email')
     .eq('account_id', user.id)
     .eq('provider_preapproval_id', preapprovalId)
     .maybeSingle()
@@ -40,6 +40,10 @@ export async function GET(request: NextRequest) {
 
   try {
     const provider = await getPreapproval(preapprovalId)
+    const emailSearch = subscription.payer_email
+      ? await searchPreapprovalsByPayerEmail(subscription.payer_email)
+      : { results: [] }
+    const emailSearchMatch = (emailSearch.results ?? []).find((item) => item.id === preapprovalId)
 
     // Read-only identity checks: confirm the token owner and the buyer attached to this preapproval.
     // Never return the access token or the account's private profile details.
@@ -95,9 +99,11 @@ export async function GET(request: NextRequest) {
         collectorId: provider.collector_id ?? null,
         payerId: payerId == null ? null : String(payerId),
         payerMatchesExpectedTestBuyer: payerId == null ? null : String(payerId) === '3832028456',
-        payerEmailMatchesAccount: provider.payer_email && user.email
-          ? provider.payer_email.trim().toLowerCase() === user.email.trim().toLowerCase()
-          : null,
+        // The official GET /preapproval response does not include payer_email.
+        // Verify association through the documented payer_email search endpoint instead.
+        payerEmailSearchFoundThisPreapproval: Boolean(emailSearchMatch),
+        payerEmailSearchPayerId: emailSearchMatch?.payer_id == null ? null : String(emailSearchMatch.payer_id),
+        payerEmailSearchStatus: emailSearchMatch?.status ?? null,
         externalReferenceMatchesAccount: provider.external_reference === user.id,
         amount: provider.auto_recurring?.transaction_amount ?? null,
         currency: provider.auto_recurring?.currency_id ?? null,
