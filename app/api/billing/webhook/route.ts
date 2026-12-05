@@ -359,9 +359,7 @@ export async function POST(request: NextRequest) {
         if (payment.preapproval_id && payment.preapproval_id !== invoice.preapproval_id) {
           throw new Error('O pagamento não corresponde à fatura recorrente recebida.')
         }
-        await processVerifiedPayment({
-          ...admin,
-        } as AdminClient, {
+        await processVerifiedPayment(admin, {
           ...payment,
           preapproval_id: payment.preapproval_id ?? invoice.preapproval_id,
           external_reference: payment.external_reference ?? String(invoice.external_reference ?? ''),
