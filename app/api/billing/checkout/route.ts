@@ -43,8 +43,8 @@ export async function POST() {
   let pendingId: string | null = null
 
   try {
-    if (process.env.VERCEL_ENV === 'production') {
-      return NextResponse.json({ error: 'Este fluxo está temporariamente habilitado apenas no Preview.' }, { status: 403 })
+    if (process.env.VERCEL_ENV !== 'preview') {
+      return NextResponse.json({ error: 'Este fluxo está habilitado somente no ambiente Preview.' }, { status: 403 })
     }
 
     const supabase = await createClient()
