@@ -14,7 +14,6 @@ import { AdminPanel } from './admin-panel'
 import { PlayerDialog } from './player-dialog'
 import { LiveChannelPlayer } from './live-channel-player'
 import { StreamingServicesCatalog } from './streaming-services'
-import { PremiumSubscriptionCard } from './premium-subscription-card'
 
 const supabase = createClient()
 type Profile = { id: string; name: string; kids: boolean }
@@ -45,10 +44,9 @@ function PremiumAccessGate({ feature }: { feature: string }) {
       <p className="mt-6 text-[10px] font-semibold uppercase tracking-[.2em] text-[#e6b85c]">IBSTREAMING Premium</p>
       <h1 className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Conteúdo exclusivo para assinantes</h1>
       <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/55">
-        {feature} está disponível somente para assinantes Premium. Assine para liberar os canais ao vivo, filmes e séries.
+        {feature} está disponível somente para contas com plano Premium ativo. A liberação depende da confirmação do plano na sua conta.
       </p>
     </section>
-    <PremiumSubscriptionCard active={false} />
   </>
 }
 
@@ -426,7 +424,6 @@ export function StreamingApp() {
         </div>
       </section>}
       <div className="mx-auto max-w-[1600px] px-5 pt-7 sm:px-8 lg:px-12"><StreamingServicesCatalog catalog={platformCatalog} savedIds={savedIds} progressById={progressById} onPlay={playTitle} onToggleList={toggleSaved} /></div>
-      <PremiumSubscriptionCard active={account?.plan_id === 'premium'} />
       <section id="catalogo" className="mx-auto max-w-[1600px] px-5 pb-16 pt-7 sm:px-8 lg:px-12">
         {!query && !type && continueTitles.length > 0 && <div className="mb-10"><SectionHeading eyebrow="Continue de onde parou" title="Retomar reprodução" />{renderCards(continueTitles, true)}</div>}
         {!query && !type && <SectionHeading eyebrow="Feito para você" title="Explore o catálogo" trailing={<span className="text-xs text-white/40">{catalog.length} títulos</span>} />}
