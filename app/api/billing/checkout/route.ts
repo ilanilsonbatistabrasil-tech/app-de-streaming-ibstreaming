@@ -65,7 +65,16 @@ export async function POST() {
       .maybeSingle()
 
     if (accountError || !account) {
-      return NextResponse.json({ error: 'Não foi possível validar a conta IBSTREAMING.' }, { status: 403 })
+      const diagnosticId = randomUUID()
+      console.error('[IBStreaming checkout] Account validation failed:', {
+        diagnosticId,
+        errorCode: accountError?.code ?? null,
+        accountFound: Boolean(account),
+      })
+      return NextResponse.json({
+        error: 'Não foi possível validar a conta IBSTREAMING.',
+        diagnosticId,
+      }, { status: 403 })
     }
     if (account.role === 'admin') {
       return NextResponse.json({ error: 'A conta administrativa não precisa contratar o plano Premium.' }, { status: 403 })
