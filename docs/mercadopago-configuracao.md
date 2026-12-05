@@ -44,3 +44,7 @@ A assinatura HMAC é obrigatória. O endpoint consulta a assinatura, a fatura e 
 Nunca envie Access Token, chave pública, segredo de Webhook ou senha em conversas, issues ou logs. Mantenha credenciais somente nas variáveis de ambiente protegidas da Vercel.
 
 Nenhuma migração do Supabase é aplicada por este documento. A estrutura existente das tabelas de cobrança foi conferida em modo somente leitura.
+
+## Proteção SSO do Preview
+
+O Preview do projeto exige autenticação SSO da Vercel. Não desative essa proteção. Antes de iniciar um checkout, habilite **Settings → Deployment Protection → Protection Bypass for Automation** e gere um segredo dedicado. A Vercel disponibiliza esse segredo no deployment como `VERCEL_AUTOMATION_BYPASS_SECRET`. O checkout acrescenta esse segredo somente à URL de notificação para que o Mercado Pago consiga entregar os Webhooks, sem tornar a aplicação Preview pública. Não copie o segredo para o código, para o chat ou para logs.
