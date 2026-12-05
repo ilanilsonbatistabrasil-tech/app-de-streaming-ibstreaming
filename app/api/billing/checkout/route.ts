@@ -123,6 +123,14 @@ export async function POST() {
     // Valida aplicação e vendedor antes de persistir uma tentativa ou chamar POST /preapproval.
     const expectedIdentity = await validateMercadoPagoCredentials()
     const baseUrl = appBaseUrl()
+    const protectionBypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim()
+    if (!protectionBypassSecret) {
+      return NextResponse.json({
+        error: 'O Preview está protegido pelo SSO da Vercel. Configure o Protection Bypass for Automation antes de iniciar o checkout.',
+      }, { status: 503 })
+    }
+    const notificationUrl = new URL('/api/billing/webhook', baseUrl)
+    notificationUrl.searchParams.set('x-vercel-protection-bypass', protectionBypassSecret)
     const idempotencyKey = randomUUID()
 
     const { data: pending, error: insertError } = await admin
@@ -153,7 +161,7 @@ export async function POST() {
       payerEmail,
       externalReference: user.id,
       backUrl: `${baseUrl}/?billing=return`,
-      notificationUrl: `${baseUrl}/api/billing/webhook`,
+      notificationUrl: notificationUrl.toString(),
       idempotencyKey,
     })
 
