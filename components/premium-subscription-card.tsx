@@ -36,9 +36,24 @@ export function PremiumSubscriptionCard({ active = false }: { active?: boolean }
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
       })
-      const payload = await response.json().catch(() => ({}))
+      let payload = await response.json().catch(() => ({}))
 
-      if (!response.ok) {
+      if (!response.ok && response.status === 409 &&
+          payload.error === 'Já existe uma tentativa de assinatura em andamento.') {
+        const resumeResponse = await fetch('/api/billing/checkout/resume', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+        })
+        payload = await resumeResponse.json().catch(() => ({}))
+
+        if (!resumeResponse.ok) {
+          setMessage(typeof payload.error === 'string'
+            ? payload.error
+            : 'Não foi possível retomar a assinatura existente.')
+          return
+        }
+      } else if (!response.ok) {
         setMessage(typeof payload.error === 'string'
           ? payload.error
           : 'Não foi possível iniciar a contratação. Tente novamente.')
