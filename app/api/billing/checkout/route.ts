@@ -40,6 +40,29 @@ function trustedCheckoutUrl(value: string): string {
   return url.toString()
 }
 
+function checkoutUrlForEnvironment(preapproval: { init_point?: string; sandbox_init_point?: string }): string {
+  if (process.env.VERCEL_ENV === 'preview') {
+    if (!preapproval.sandbox_init_point) {
+      throw new Error('Mercado Pago não retornou a URL de checkout sandbox para o Preview.')
+    }
+    const checkoutUrl = trustedCheckoutUrl(preapproval.sandbox_init_point)
+    const hostname = new URL(checkoutUrl).hostname
+    if (!hostname.startsWith('sandbox.')) {
+      throw new Error('O Preview exige a URL sandbox do Mercado Pago.')
+    }
+    return checkoutUrl
+  }
+
+  if (!preapproval.init_point) {
+    throw new Error('Mercado Pago não retornou a URL de checkout de produção.')
+  }
+  const checkoutUrl = trustedCheckoutUrl(preapproval.init_point)
+  if (new URL(checkoutUrl).hostname.startsWith('sandbox.')) {
+    throw new Error('Produção não pode utilizar a URL sandbox do Mercado Pago.')
+  }
+  return checkoutUrl
+}
+
 export async function POST() {
   let pendingId: string | null = null
 
@@ -138,9 +161,10 @@ export async function POST() {
           }, { status: 409 })
         }
 
-        if (preapproval.status === 'pending' && preapproval.init_point) {
+        if (preapproval.status === 'pending') {
+          const checkoutUrl = checkoutUrlForEnvironment(preapproval)
           return NextResponse.json({
-            checkoutUrl: trustedCheckoutUrl(preapproval.init_point),
+            checkoutUrl,
             plan: {
               name: IBSTREAMING_PREMIUM_PLAN.name,
               amount: IBSTREAMING_PREMIUM_PLAN.amount,
@@ -227,14 +251,14 @@ export async function POST() {
 
     assertMercadoPagoPreapprovalIdentity(preapproval, expectedIdentity)
 
-    if (!preapproval.id || !preapproval.init_point ||
+    const checkoutUrl = checkoutUrlForEnvironment(preapproval)
+    if (!preapproval.id ||
         preapproval.external_reference !== user.id ||
         Number(preapproval.auto_recurring?.transaction_amount) !== IBSTREAMING_PREMIUM_PLAN.amount ||
         preapproval.auto_recurring?.currency_id !== IBSTREAMING_PREMIUM_PLAN.currency) {
       throw new Error('A assinatura retornada não corresponde à conta ou ao plano solicitado.')
     }
 
-    const checkoutUrl = trustedCheckoutUrl(preapproval.init_point)
     const validStatuses = ['pending', 'authorized', 'paused', 'cancelled', 'rejected', 'expired']
     if (!validStatuses.includes(preapproval.status)) {
       throw new Error('Mercado Pago retornou um status de assinatura não reconhecido.')
