@@ -40,26 +40,19 @@ function trustedCheckoutUrl(value: string): string {
   return url.toString()
 }
 
-function checkoutUrlForEnvironment(preapproval: { init_point?: string; sandbox_init_point?: string }): string {
-  if (process.env.VERCEL_ENV === 'preview') {
-    if (!preapproval.sandbox_init_point) {
-      throw new Error('Mercado Pago não retornou a URL de checkout sandbox para o Preview.')
-    }
-    const checkoutUrl = trustedCheckoutUrl(preapproval.sandbox_init_point)
-    const hostname = new URL(checkoutUrl).hostname
-    if (!hostname.startsWith('sandbox.')) {
-      throw new Error('O Preview exige a URL sandbox do Mercado Pago.')
-    }
-    return checkoutUrl
+function checkoutUrlForEnvironment(preapproval: { init_point?: string }): string {
+  // A API de Assinaturas documenta init_point também para contas de teste.
+  // O Preview só chega aqui após validar application_id e collector_id esperados.
+  if (!preapproval.init_point) {
+    throw new Error('Mercado Pago não retornou a URL de checkout.')
   }
 
-  if (!preapproval.init_point) {
-    throw new Error('Mercado Pago não retornou a URL de checkout de produção.')
-  }
   const checkoutUrl = trustedCheckoutUrl(preapproval.init_point)
-  if (new URL(checkoutUrl).hostname.startsWith('sandbox.')) {
+  if (process.env.VERCEL_ENV !== 'preview' &&
+      new URL(checkoutUrl).hostname.startsWith('sandbox.')) {
     throw new Error('Produção não pode utilizar a URL sandbox do Mercado Pago.')
   }
+
   return checkoutUrl
 }
 
