@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import {
   assertMercadoPagoPreapprovalIdentity,
   createPremiumPreapproval,
+  getPreapproval,
   validateMercadoPagoCredentials,
 } from '@/lib/mercadopago/server'
 import { IBSTREAMING_PREMIUM_PLAN } from '@/lib/billing/plan'
@@ -99,7 +100,7 @@ export async function POST() {
 
     const { data: existing, error: lookupError } = await admin
       .from('billing_subscriptions')
-      .select('id,status')
+      .select('id,status,provider_preapproval_id,plan_id,amount,currency,payer_email')
       .eq('account_id', user.id)
       .in('status', ['pending', 'authorized', 'paused'])
       .order('created_at', { ascending: false })
@@ -111,10 +112,60 @@ export async function POST() {
       return NextResponse.json({ error: 'O serviço de assinatura ainda não está disponível.' }, { status: 503 })
     }
     if (existing) {
+      if (existing.status === 'authorized') {
+        return NextResponse.json({ error: 'Sua assinatura já está autorizada.' }, { status: 409 })
+      }
+
+      // Retoma a mesma assinatura pendente; nunca cria outra cobrança ao repetir o checkout.
+      if (existing.status === 'pending' && existing.provider_preapproval_id) {
+        const expectedIdentity = await validateMercadoPagoCredentials()
+        const preapproval = await getPreapproval(existing.provider_preapproval_id)
+        assertMercadoPagoPreapprovalIdentity(preapproval, expectedIdentity)
+
+        const matchesExistingAttempt =
+          preapproval.external_reference === user.id &&
+          existing.plan_id === IBSTREAMING_PREMIUM_PLAN.id &&
+          Number(existing.amount) === IBSTREAMING_PREMIUM_PLAN.amount &&
+          existing.currency === IBSTREAMING_PREMIUM_PLAN.currency &&
+          Number(preapproval.auto_recurring?.transaction_amount) === IBSTREAMING_PREMIUM_PLAN.amount &&
+          preapproval.auto_recurring?.currency_id === IBSTREAMING_PREMIUM_PLAN.currency &&
+          (!preapproval.payer_email ||
+            preapproval.payer_email.toLowerCase() === String(existing.payer_email).toLowerCase())
+
+        if (!matchesExistingAttempt) {
+          return NextResponse.json({
+            error: 'A tentativa pendente não corresponde à conta ou ao plano. Ela precisa ser reconciliada antes de continuar.',
+          }, { status: 409 })
+        }
+
+        if (preapproval.status === 'pending' && preapproval.init_point) {
+          return NextResponse.json({
+            checkoutUrl: trustedCheckoutUrl(preapproval.init_point),
+            plan: {
+              name: IBSTREAMING_PREMIUM_PLAN.name,
+              amount: IBSTREAMING_PREMIUM_PLAN.amount,
+              currency: IBSTREAMING_PREMIUM_PLAN.currency,
+              interval: 'monthly',
+              screens: IBSTREAMING_PREMIUM_PLAN.screens,
+              quality: IBSTREAMING_PREMIUM_PLAN.quality,
+              ads: IBSTREAMING_PREMIUM_PLAN.ads,
+            },
+          })
+        }
+
+        if (preapproval.status === 'authorized') {
+          await admin
+            .from('billing_subscriptions')
+            .update({ status: 'authorized', last_verified_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+            .eq('id', existing.id)
+          return NextResponse.json({
+            error: 'O Mercado Pago já autorizou esta assinatura. A confirmação do pagamento será verificada pelo webhook.',
+          }, { status: 409 })
+        }
+      }
+
       return NextResponse.json({
-        error: existing.status === 'authorized'
-          ? 'Sua assinatura já está autorizada.'
-          : 'Já existe uma tentativa de assinatura em andamento.',
+        error: 'Já existe uma tentativa de assinatura em andamento ou que precisa ser reconciliada.',
       }, { status: 409 })
     }
 
