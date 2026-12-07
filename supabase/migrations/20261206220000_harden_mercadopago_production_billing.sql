@@ -133,3 +133,81 @@ $$;
 
 revoke all on function public.reconcile_all_mercadopago_entitlements() from public, anon, authenticated;
 grant execute on function public.reconcile_all_mercadopago_entitlements() to service_role;
+
+
+-- Keep provider ordering so delayed webhook workers cannot overwrite newer
+-- payment states (for example, a refund with an earlier approved response).
+alter table public.billing_payments
+  add column if not exists provider_updated_at timestamptz;
+
+create or replace function public.record_mercadopago_payment(
+  p_subscription_id uuid,
+  p_account_id uuid,
+  p_payment_id text,
+  p_status text,
+  p_amount numeric,
+  p_currency text,
+  p_paid_at timestamptz,
+  p_provider_updated_at timestamptz
+) returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  applied_payment_id text;
+  existing_subscription_id uuid;
+  existing_account_id uuid;
+  existing_provider_updated_at timestamptz;
+begin
+  if p_provider_updated_at is null then
+    raise exception 'Mercado Pago payment update timestamp is required';
+  end if;
+
+  insert into public.billing_payments (
+    subscription_id, account_id, provider, provider_payment_id,
+    status, amount, currency, paid_at, provider_updated_at, updated_at
+  ) values (
+    p_subscription_id, p_account_id, 'mercadopago', p_payment_id,
+    p_status, p_amount, p_currency, p_paid_at, p_provider_updated_at, now()
+  )
+  on conflict (provider_payment_id) do update set
+    status = excluded.status,
+    amount = excluded.amount,
+    currency = excluded.currency,
+    paid_at = excluded.paid_at,
+    provider_updated_at = excluded.provider_updated_at,
+    updated_at = now()
+  where public.billing_payments.subscription_id = excluded.subscription_id
+    and public.billing_payments.account_id = excluded.account_id
+    and (
+      public.billing_payments.provider_updated_at is null
+      or excluded.provider_updated_at >= public.billing_payments.provider_updated_at
+    )
+  returning provider_payment_id into applied_payment_id;
+
+  if applied_payment_id is not null then
+    return 'applied';
+  end if;
+
+  select subscription_id, account_id, provider_updated_at
+    into existing_subscription_id, existing_account_id, existing_provider_updated_at
+  from public.billing_payments
+  where provider_payment_id = p_payment_id;
+
+  if not found
+     or existing_subscription_id <> p_subscription_id
+     or existing_account_id <> p_account_id then
+    raise exception 'Mercado Pago payment ID is already bound to a different subscription';
+  end if;
+
+  if existing_provider_updated_at > p_provider_updated_at then
+    return 'stale';
+  end if;
+
+  return 'stale';
+end;
+$$;
+
+revoke all on function public.record_mercadopago_payment(uuid,uuid,text,text,numeric,text,timestamptz,timestamptz) from public, anon, authenticated;
+grant execute on function public.record_mercadopago_payment(uuid,uuid,text,text,numeric,text,timestamptz,timestamptz) to service_role;
