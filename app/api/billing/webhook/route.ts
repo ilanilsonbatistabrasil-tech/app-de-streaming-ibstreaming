@@ -116,11 +116,11 @@ async function processPreapprovalEvent(
 ): Promise<void> {
   const preapproval = await verifyProviderPreapproval(preapprovalId, expected)
   const subscription = await findInternalSubscription(admin, preapproval.id)
-  if (!subscription) return
+  if (!subscription) throw new Error('A assinatura recebida ainda não está vinculada no IBSTREAMING; o evento precisa ser reenviado.')
 
   assertSubscriptionMatches(preapproval, subscription, expected)
 
-  const allowedStatuses = ['authorized', 'paused', 'cancelled', 'pending', 'rejected', 'expired']
+  const allowedStatuses = ['authorized', 'paused', 'cancelled', 'pending', 'past_due', 'rejected', 'expired']
   if (!allowedStatuses.includes(preapproval.status)) {
     throw new Error('Status de assinatura não reconhecido; o acesso não foi alterado.')
   }
@@ -153,7 +153,7 @@ async function processVerifiedPayment(
 
   const providerSubscription = await verifyProviderPreapproval(preapprovalId, expected)
   const subscription = await findInternalSubscription(admin, preapprovalId)
-  if (!subscription) return
+  if (!subscription) throw new Error('O pagamento chegou antes do vínculo interno da assinatura; o evento precisa ser reenviado.')
 
   assertSubscriptionMatches(providerSubscription, subscription, expected)
 
@@ -303,10 +303,15 @@ export async function POST(request: NextRequest) {
       }
 
       const internalSubscription = await findInternalSubscription(admin, invoice.preapproval_id)
-      if (internalSubscription) {
-        const providerSubscription = await verifyProviderPreapproval(invoice.preapproval_id, expectedIdentity)
-        assertSubscriptionMatches(providerSubscription, internalSubscription, expectedIdentity)
+      if (!internalSubscription) {
+        throw new Error('A fatura recorrente ainda não está vinculada a uma assinatura IBSTREAMING.')
       }
+      if (invoice.external_reference != null &&
+          String(invoice.external_reference) !== internalSubscription.account_id) {
+        throw new Error('A referência externa da fatura não corresponde à conta registrada.')
+      }
+      const providerSubscription = await verifyProviderPreapproval(invoice.preapproval_id, expectedIdentity)
+      assertSubscriptionMatches(providerSubscription, internalSubscription, expectedIdentity)
 
       if (invoice.payment?.id && invoice.payment.status === 'approved') {
         const payment = await getPayment(String(invoice.payment.id))
