@@ -41,16 +41,14 @@ function trustedCheckoutUrl(value: string): string {
 }
 
 function checkoutUrlForEnvironment(preapproval: { init_point?: string }): string {
-  // A API de Assinaturas documenta init_point também para contas de teste.
-  // O Preview só chega aqui após validar application_id e collector_id esperados.
+  // O checkout do IBSTREAMING aceita somente a URL de pagamento real.
   if (!preapproval.init_point) {
     throw new Error('Mercado Pago não retornou a URL de checkout.')
   }
 
   const checkoutUrl = trustedCheckoutUrl(preapproval.init_point)
-  if (process.env.VERCEL_ENV !== 'preview' &&
-      new URL(checkoutUrl).hostname.startsWith('sandbox.')) {
-    throw new Error('Produção não pode utilizar a URL sandbox do Mercado Pago.')
+  if (new URL(checkoutUrl).hostname.startsWith('sandbox.')) {
+    throw new Error('O IBSTREAMING aceita somente checkout real do Mercado Pago.')
   }
 
   return checkoutUrl
@@ -60,8 +58,11 @@ export async function POST() {
   let pendingId: string | null = null
 
   try {
-    if (process.env.VERCEL_ENV !== 'preview') {
-      return NextResponse.json({ error: 'Este fluxo está habilitado somente no ambiente Preview.' }, { status: 403 })
+    if (process.env.VERCEL_ENV !== 'production') {
+      return NextResponse.json({ error: 'O checkout real só pode ser iniciado no ambiente oficial do IBSTREAMING.' }, { status: 403 })
+    }
+    if (process.env.MP_LIVE_CHECKOUT_ENABLED !== 'true') {
+      return NextResponse.json({ error: 'O checkout real ainda não foi habilitado pelo administrador.' }, { status: 503 })
     }
 
     const supabase = await createClient()
@@ -186,16 +187,7 @@ export async function POST() {
       }, { status: 409 })
     }
 
-    const isPreview = process.env.VERCEL_ENV === 'preview'
-    let payerEmail = user.email
-
-    if (isPreview) {
-      const configuredTestPayerEmail = process.env.MP_TEST_PAYER_EMAIL?.trim()
-      if (!configuredTestPayerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredTestPayerEmail)) {
-        return NextResponse.json({ error: 'Configure o e-mail da conta compradora de teste do Mercado Pago no Preview.' }, { status: 503 })
-      }
-      payerEmail = configuredTestPayerEmail
-    }
+    const payerEmail = user.email
 
     // Valida aplicação e vendedor antes de persistir uma tentativa ou chamar POST /preapproval.
     const expectedIdentity = await validateMercadoPagoCredentials()
