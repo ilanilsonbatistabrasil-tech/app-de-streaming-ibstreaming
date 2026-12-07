@@ -32,6 +32,7 @@ export type MercadoPagoPayment = {
   transaction_amount: number | string
   currency_id: string
   date_approved?: string | null
+  date_last_updated?: string | null
   preapproval_id?: string | null
   external_reference?: string | null
   application_id?: number | string
