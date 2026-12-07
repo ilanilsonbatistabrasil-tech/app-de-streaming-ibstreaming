@@ -229,6 +229,8 @@ async function processPreapprovalEvent(
 
   if (error) throw new Error('Não foi possível atualizar o estado da assinatura.')
 
+  await reconcileAccountEntitlement(admin, subscription.account_id)
+
   // A autorização da recorrência, isoladamente, nunca libera o plano Premium.
 }
 
@@ -303,57 +305,14 @@ async function processVerifiedPayment(
 
     if (subscriptionError) throw new Error('Não foi possível atualizar o período da assinatura.')
 
-    const { data: account, error: accountError } = await admin
-      .from('accounts')
-      .select('role')
-      .eq('id', subscription.account_id)
-      .maybeSingle()
-
-    if (accountError || !account) throw new Error('A conta associada ao pagamento não foi localizada.')
-
-    // Preserva a conta administrativa sem mudar sua role nem seu plano operacional.
-    if (account.role !== 'admin') {
-      const { error: entitlementError } = await admin
-        .from('accounts')
-        .update({ plan_id: IBSTREAMING_PREMIUM_PLAN.id })
-        .eq('id', subscription.account_id)
-
-      if (entitlementError) throw new Error('Pagamento aprovado, mas o Premium não pôde ser liberado.')
-    }
+    await reconcileAccountEntitlement(admin, subscription.account_id)
     return
   }
 
-  if (payment.status === 'refunded' || payment.status === 'charged_back') {
-    const { data: account, error: accountError } = await admin
-      .from('accounts')
-      .select('role')
-      .eq('id', subscription.account_id)
-      .maybeSingle()
-
-    if (accountError || !account) throw new Error('A conta associada ao estorno não foi localizada.')
-    if (account.role === 'admin') return
-
-    const periodStart = subscription.current_period_start
-    let approvedPaymentsQuery = admin
-      .from('billing_payments')
-      .select('id')
-      .eq('subscription_id', subscription.id)
-      .eq('status', 'approved')
-
-    if (periodStart) approvedPaymentsQuery = approvedPaymentsQuery.gte('paid_at', periodStart)
-
-    const { data: remainingPayments, error: remainingError } = await approvedPaymentsQuery.limit(1)
-    if (remainingError) throw new Error('Não foi possível verificar os pagamentos válidos restantes.')
-
-    if (!remainingPayments?.length) {
-      const { error: revokeError } = await admin
-        .from('accounts')
-        .update({ plan_id: null })
-        .eq('id', subscription.account_id)
-
-      if (revokeError) throw new Error('Não foi possível revogar o Premium após o estorno.')
-    }
-  }
+  // Rejected, pending, refunded, charged-back and other non-approved updates
+  // are reconciled against the already-paid period. A valid paid period keeps
+  // access until its end; an expired or fully refunded period loses Premium.
+  await reconcileAccountEntitlement(admin, subscription.account_id)
 }
 
 export async function POST(request: NextRequest) {
