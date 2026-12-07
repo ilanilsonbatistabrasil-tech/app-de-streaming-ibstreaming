@@ -194,14 +194,14 @@ export function StreamingApp() {
     return data ?? []
   })
   const { data: catalog = [], isLoading: catalogLoading, error: catalogError } = useSWR<TitleRecord[]>(profile ? ['catalog', profile.id, debouncedQuery, type] : null, async () => {
-    const { data, error } = await supabase.rpc('get_catalog', { p_profile: profile!.id, p_region: 'BR', p_q: debouncedQuery || null, p_type: type || null })
+    const { data, error } = await supabase.rpc('get_catalog_with_metadata', { p_profile: profile!.id, p_region: 'BR', p_q: debouncedQuery || null, p_type: type || null })
     if (error) throw error
     return (data ?? []) as TitleRecord[]
   }, { keepPreviousData: true })
   // Catálogo completo e independente para a seção Por plataforma.
   // Os filtros de tipo e busca de Explore o catálogo não devem alterar esta lista.
   const { data: platformCatalog = [], isLoading: platformCatalogLoading } = useSWR<TitleRecord[]>(profile ? ['platform-catalog', profile.id] : null, async () => {
-    const { data, error } = await supabase.rpc('get_catalog', { p_profile: profile!.id, p_region: 'BR', p_q: null, p_type: null })
+    const { data, error } = await supabase.rpc('get_catalog_with_metadata', { p_profile: profile!.id, p_region: 'BR', p_q: null, p_type: null })
     if (error) throw error
     return (data ?? []) as TitleRecord[]
   }, { keepPreviousData: true })
