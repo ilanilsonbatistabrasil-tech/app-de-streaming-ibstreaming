@@ -33,8 +33,8 @@ export function TitleCard({
 }) {
   const { data: metadata = [] } = useSWR<TitleMetadata[]>(
     profileId ? ['/api/catalog/metadata', profileId] : null,
-    async ([endpoint, id]) => {
-      const response = await fetch(`${endpoint}?profileId=${encodeURIComponent(id)}`, { cache: 'no-store' })
+    async () => {
+      const response = await fetch(`/api/catalog/metadata?profileId=${encodeURIComponent(profileId)}`, { cache: 'no-store' })
       if (!response.ok) throw new Error('Não foi possível carregar os detalhes do catálogo.')
       return response.json() as Promise<TitleMetadata[]>
     },
