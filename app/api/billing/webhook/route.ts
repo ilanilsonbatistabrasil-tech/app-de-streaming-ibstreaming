@@ -323,7 +323,7 @@ export async function POST(request: NextRequest) {
       const providerSubscription = await verifyProviderPreapproval(invoice.preapproval_id, expectedIdentity)
       assertSubscriptionMatches(providerSubscription, internalSubscription, expectedIdentity)
 
-      if (invoice.payment?.id && invoice.payment.status === 'approved') {
+      if (invoice.payment?.id) {
         const payment = await getPayment(String(invoice.payment.id))
         if (payment.preapproval_id && payment.preapproval_id !== invoice.preapproval_id) {
           throw new Error('O pagamento não corresponde à fatura recorrente recebida.')
