@@ -243,15 +243,14 @@ async function processVerifiedPayment(
     if (subscriptionError) throw new Error('Não foi possível atualizar o período da assinatura.')
   }
 
-  if (payment.status === 'approved' || payment.status === 'refunded' ||
-      payment.status === 'charged_back') {
-    const { error: entitlementError } = await admin.rpc(
-      'reconcile_mercadopago_account_entitlement',
-      { p_account_id: subscription.account_id },
-    )
-    if (entitlementError) {
-      throw new Error('Não foi possível reconciliar o acesso Premium com os pagamentos válidos.')
-    }
+  // Recalculate entitlement after every verified state transition, including
+  // rejected, cancelled, in-mediation and reversed payments.
+  const { error: entitlementError } = await admin.rpc(
+    'reconcile_mercadopago_account_entitlement',
+    { p_account_id: subscription.account_id },
+  )
+  if (entitlementError) {
+    throw new Error('Não foi possível reconciliar o acesso Premium com os pagamentos válidos.')
   }
 }
 
