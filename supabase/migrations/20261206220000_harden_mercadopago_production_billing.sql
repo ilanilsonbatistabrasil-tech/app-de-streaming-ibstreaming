@@ -1,14 +1,7 @@
 -- IBSTREAMING Mercado Pago production hardening.
 -- Apply only after review and during the separately authorized production rollout.
 
-alter table public.billing_subscriptions
-  drop constraint if exists billing_subscriptions_status_check;
-
-alter table public.billing_subscriptions
-  add constraint billing_subscriptions_status_check
-  check (status = any (array[
-    'pending','authorized','paused','cancelled','past_due','rejected','expired'
-  ]));
+-- Production already accepts the 'expired' subscription status; no constraint rewrite is needed.
 
 -- A customer may have only one live subscription attempt at a time.
 create unique index if not exists billing_subscriptions_one_live_per_account
