@@ -7,6 +7,7 @@ import type { User } from '@supabase/supabase-js'
 import { Bookmark, Check, ChevronDown, CircleHelp, Clapperboard, Film, LogOut, Menu, Play, Radio, Search, Shield, Sparkles, UserRound, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { AuthScreen } from './auth-screen'
+import { PublicLanding } from './public-landing'
 import { ProfilePicker } from './profile-picker'
 import { TitleCard, type TitleRecord } from './title-card'
 import { TvGuide } from './tv-guide'
@@ -171,6 +172,7 @@ function EmptyState({ title, description }: { title: string; description: string
 
 export function StreamingApp() {
   const [view, setView] = useState<View>('inicio')
+  const [showLogin, setShowLogin] = useState(false)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileReady, setProfileReady] = useState(false)
   const [streamResult, setStreamResult] = useState<StreamResult | null>(null)
@@ -443,8 +445,8 @@ export function StreamingApp() {
   }
 
   if (authError) return <AuthScreen onAuthenticated={() => refreshUser()} />
-  if (authLoading && user === undefined) return <main className="grid min-h-screen place-items-center bg-[#080a0c]"><div className="flex items-center gap-3 text-sm text-white/55"><span className="size-4 animate-spin rounded-full border-2 border-white/15 border-t-[#e6b85c]" />Preparando sua sessão…</div></main>
-  if (!user) return <AuthScreen onAuthenticated={() => refreshUser()} />
+  if (authLoading && user === undefined) return <PublicLanding onLogin={() => setShowLogin(true)} />
+  if (!user) return showLogin ? <AuthScreen onAuthenticated={() => refreshUser()} /> : <PublicLanding onLogin={() => setShowLogin(true)} />
   if (!profileReady) return <main className="grid min-h-screen place-items-center bg-[#080a0c]"><div className="flex items-center gap-3 text-sm text-white/55"><span className="size-4 animate-spin rounded-full border-2 border-white/15 border-t-[#e6b85c]" />Carregando seus perfis…</div></main>
   if (!profile) return <ProfilePicker profiles={profiles} onCreated={() => refreshProfiles()} onSelect={(selected) => { window.localStorage.setItem(`ibstreaming-profile:${userId}`, selected.id); setProfile(selected); window.localStorage.setItem(`ibstreaming-view:${userId}:${selected.id}`, 'inicio'); setView('inicio') }} />
 
