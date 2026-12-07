@@ -36,7 +36,7 @@ export async function GET() {
     const token = process.env.MP_ACCESS_TOKEN?.trim() ?? ''
     const expectedApplicationId = process.env.MP_EXPECTED_APPLICATION_ID?.trim() ?? ''
     const expectedCollectorId = process.env.MP_EXPECTED_COLLECTOR_ID?.trim() ?? ''
-    const tokenMatch = token.match(/^(APP_USR|TEST)-([0-9]+)-/)
+    const tokenMatch = token.match(/^(APP_USR)-([0-9]+)-/)
 
     let sellerHttpStatus: number | null = null
     let actualSellerId: string | null = null
