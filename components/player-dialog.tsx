@@ -211,6 +211,7 @@ export function PlayerDialog({
       return
     }
 
+    const videoElement = video as HTMLVideoElement
     let cancelled = false
     let player: ShakaPlayerInstance | null = null
 
@@ -220,7 +221,7 @@ export function PlayerDialog({
     restoredTimeRef.current = false
     lastSavedAt.current = 0
 
-    const refreshTracks: EventListener = () => {
+    const refreshTracks = () => {
       if (!player) return
 
       setAudioTracks(player.getAudioTracks())
@@ -259,7 +260,7 @@ export function PlayerDialog({
             throw new Error('Navegador incompatível com Shaka Player.')
           }
 
-          player = new shaka.Player(video)
+          player = new shaka.Player(videoElement)
 
           player.addEventListener('error', handlePlayerError)
           player.addEventListener('trackschanged', refreshTracks)
@@ -284,8 +285,8 @@ export function PlayerDialog({
           setPlaybackError('')
         } else {
           // MP4 e outras fontes progressivas compatíveis com o navegador.
-          video.src = source
-          video.load()
+          videoElement.src = source
+          videoElement.load()
         }
       } catch (error) {
         console.error('[IBStreaming Shaka] Falha ao iniciar:', error)
