@@ -78,7 +78,7 @@ export async function GET() {
     }
 
     const seller = await response.json() as { id?: string | number }
-    if (seller.id == null || !/^\\d+$/.test(String(seller.id))) {
+    if (seller.id == null || !/^\d+$/.test(String(seller.id))) {
       return NextResponse.json(
         { error: 'A API não retornou um ID de vendedor válido.' },
         { status: 502, headers: { 'Cache-Control': 'no-store' } },
