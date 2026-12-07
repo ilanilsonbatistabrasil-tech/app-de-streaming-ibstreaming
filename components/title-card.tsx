@@ -1,11 +1,6 @@
 'use client'
 
-import useSWR from 'swr'
 import { Bookmark, Check, CirclePlay } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
-
-const supabase = createClient()
-type TitleMetadata = { title_id: number; synopsis: string | null; poster_url: string | null }
 
 export type TitleRecord = {
   id: number
@@ -31,14 +26,8 @@ export function TitleCard({
   onPlay: (title: TitleRecord) => void
   onToggleList: (title: TitleRecord) => void
 }) {
-  const { data: metadata = [] } = useSWR<TitleMetadata[]>('title-catalog-metadata', async () => {
-    const { data, error } = await supabase.from('title_catalog_metadata').select('title_id,synopsis,poster_url')
-    if (error) throw error
-    return data ?? []
-  })
-  const details = metadata.find((item) => item.title_id === title.id)
-  const posterUrl = details?.poster_url ?? title.poster_url
-  const synopsis = details?.synopsis ?? title.synopsis
+  const posterUrl = title.poster_url
+  const synopsis = title.synopsis
   const style = `poster-surface poster-fallback-${Math.abs(title.id) % 5}`
   const typeLabel = title.type === 'serie' ? 'Série' : title.type === 'documentario' ? 'Documentário' : title.type === 'anime' ? 'Anime' : 'Filme'
 
