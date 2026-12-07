@@ -216,8 +216,16 @@ async function processVerifiedPayment(
     }
 
     const periodStart = new Date(paidAt as string)
+    const originalDay = periodStart.getUTCDate()
     const periodEnd = new Date(periodStart)
+    periodEnd.setUTCDate(1)
     periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1)
+    const lastDayOfTargetMonth = new Date(Date.UTC(
+      periodEnd.getUTCFullYear(),
+      periodEnd.getUTCMonth() + 1,
+      0,
+    )).getUTCDate()
+    periodEnd.setUTCDate(Math.min(originalDay, lastDayOfTargetMonth))
 
     const { error: subscriptionError } = await admin
       .from('billing_subscriptions')
