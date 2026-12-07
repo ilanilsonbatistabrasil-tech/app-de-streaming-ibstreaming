@@ -1,6 +1,9 @@
 'use client'
 
+import useSWR from 'swr'
 import { Bookmark, Check, CirclePlay } from 'lucide-react'
+
+type TitleMetadata = { title_id: number; synopsis: string | null; poster_url: string | null }
 
 export type TitleRecord = {
   id: number
@@ -15,19 +18,31 @@ export type TitleRecord = {
 
 export function TitleCard({
   title,
+  profileId,
   progress,
   saved,
   onPlay,
   onToggleList,
 }: {
   title: TitleRecord
+  profileId: string
   progress?: number
   saved?: boolean
   onPlay: (title: TitleRecord) => void
   onToggleList: (title: TitleRecord) => void
 }) {
-  const posterUrl = title.poster_url
-  const synopsis = title.synopsis
+  const { data: metadata = [] } = useSWR<TitleMetadata[]>(
+    profileId ? ['/api/catalog/metadata', profileId] : null,
+    async ([endpoint, id]) => {
+      const response = await fetch(`${endpoint}?profileId=${encodeURIComponent(id)}`, { cache: 'no-store' })
+      if (!response.ok) throw new Error('Não foi possível carregar os detalhes do catálogo.')
+      return response.json() as Promise<TitleMetadata[]>
+    },
+    { revalidateOnFocus: false },
+  )
+  const details = metadata.find((item) => item.title_id === title.id)
+  const posterUrl = details?.poster_url ?? title.poster_url
+  const synopsis = details?.synopsis ?? title.synopsis
   const style = `poster-surface poster-fallback-${Math.abs(title.id) % 5}`
   const typeLabel = title.type === 'serie' ? 'Série' : title.type === 'documentario' ? 'Documentário' : title.type === 'anime' ? 'Anime' : 'Filme'
 
