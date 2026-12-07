@@ -5,7 +5,7 @@ import { ArrowRight, Clapperboard, Play, ShieldCheck, Sparkles, Tv2 } from 'luci
 const highlights = [
   { title: 'Filmes', subtitle: 'Grandes histórias para descobrir', image: 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=900&q=85' },
   { title: 'Séries', subtitle: 'Uma história puxa a outra', image: 'https://images.unsplash.com/photo-1524985069026-dd778a71c7b4?auto=format&fit=crop&w=900&q=85' },
-  { title: 'Animes', subtitle: 'Universos que vão além', image: 'https://images.unsplash.com/photo-1578632767115-351万?auto=format&fit=crop&w=900&q=85' },
+  { title: 'Animes', subtitle: 'Universos que vão além', image: 'https://images.unsplash.com/photo-1578632767115-35165f4dcb38?auto=format&fit=crop&w=900&q=85' },
 ]
 
 export function PublicLanding({ onLogin }: { onLogin: () => void }) {
