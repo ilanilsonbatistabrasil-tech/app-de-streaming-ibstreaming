@@ -114,7 +114,7 @@ export async function POST() {
 
     const { data: existing, error: lookupError } = await admin
       .from('billing_subscriptions')
-      .select('id,status,provider_preapproval_id,plan_id,amount,currency,payer_email')
+      .select('id,status,provider_preapproval_id,checkout_idempotency_key,plan_id,amount,currency,payer_email')
       .eq('account_id', user.id)
       .in('status', ['pending', 'authorized', 'paused', 'past_due'])
       .order('created_at', { ascending: false })
@@ -134,6 +134,78 @@ export async function POST() {
       }
 
       // Retoma a mesma assinatura pendente; nunca cria outra cobrança ao repetir o checkout.
+      if (existing.status === 'pending' && !existing.provider_preapproval_id) {
+        // A previous request may have timed out after Mercado Pago accepted it.
+        // Reuse the exact persisted idempotency key so the provider returns the
+        // same preapproval instead of creating a second subscription.
+        if (!existing.checkout_idempotency_key) {
+          return NextResponse.json({
+            error: 'A tentativa pendente não possui chave de idempotência. Ela requer reconciliação antes de continuar.',
+          }, { status: 409 })
+        }
+
+        const expectedIdentity = await validateMercadoPagoCredentials()
+        const baseUrl = appBaseUrl()
+        const preapproval = await createPremiumPreapproval({
+          payerEmail: existing.payer_email,
+          externalReference: user.id,
+          backUrl: `${baseUrl}/?billing=return`,
+          notificationUrl: new URL('/api/billing/webhook', baseUrl).toString(),
+          idempotencyKey: existing.checkout_idempotency_key,
+        })
+
+        if (!preapproval.id) {
+          throw new Error('Mercado Pago não retornou o identificador da assinatura pendente.')
+        }
+
+        const { error: referenceError } = await admin
+          .from('billing_subscriptions')
+          .update({
+            provider_preapproval_id: preapproval.id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', existing.id)
+
+        if (referenceError) {
+          throw new Error('Não foi possível registrar a referência da assinatura existente.')
+        }
+
+        assertMercadoPagoPreapprovalIdentity(preapproval, expectedIdentity)
+        if (preapproval.external_reference !== user.id ||
+            Number(preapproval.auto_recurring?.transaction_amount) !== IBSTREAMING_PREMIUM_PLAN.amount ||
+            preapproval.auto_recurring?.currency_id !== IBSTREAMING_PREMIUM_PLAN.currency ||
+            preapproval.payer_email?.toLowerCase() !== existing.payer_email.toLowerCase()) {
+          throw new Error('A assinatura retomada não corresponde à conta ou ao plano solicitado.')
+        }
+        if (preapproval.status !== 'pending') {
+          throw new Error('A tentativa foi localizada no Mercado Pago, mas não está pendente para checkout.')
+        }
+
+        const checkoutUrl = checkoutUrlForEnvironment(preapproval)
+        const { error: syncError } = await admin
+          .from('billing_subscriptions')
+          .update({
+            status: 'pending',
+            next_payment_at: preapproval.next_payment_date ?? null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', existing.id)
+
+        if (syncError) throw new Error('Não foi possível sincronizar a tentativa pendente.')
+        return NextResponse.json({
+          checkoutUrl,
+          plan: {
+            name: IBSTREAMING_PREMIUM_PLAN.name,
+            amount: IBSTREAMING_PREMIUM_PLAN.amount,
+            currency: IBSTREAMING_PREMIUM_PLAN.currency,
+            interval: 'monthly',
+            screens: IBSTREAMING_PREMIUM_PLAN.screens,
+            quality: IBSTREAMING_PREMIUM_PLAN.quality,
+            ads: IBSTREAMING_PREMIUM_PLAN.ads,
+          },
+        })
+      }
+
       if (existing.status === 'pending' && existing.provider_preapproval_id) {
         const expectedIdentity = await validateMercadoPagoCredentials()
         const preapproval = await getPreapproval(existing.provider_preapproval_id)
@@ -284,18 +356,8 @@ export async function POST() {
   } catch (error) {
     console.error('[IBStreaming checkout] Failed:', error instanceof Error ? error.message : 'unknown')
 
-    if (pendingId) {
-      try {
-        const admin = createAdminClient()
-        await admin
-          .from('billing_subscriptions')
-          .update({ status: 'rejected', updated_at: new Date().toISOString() })
-          .eq('id', pendingId)
-          .is('provider_preapproval_id', null)
-      } catch {
-        // Keep the response generic; never expose credentials or provider payloads.
-      }
-    }
+    // Keep an ambiguous provider request pending with its original idempotency key.
+    // The next checkout attempt safely retries the same preapproval instead of duplicating it.
 
     return NextResponse.json({ error: 'Não foi possível iniciar o checkout. Verifique a configuração e tente novamente.' }, { status: 503 })
   }
