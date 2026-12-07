@@ -183,34 +183,35 @@ async function processVerifiedPayment(
     throw new Error('Pagamento aprovado sem data de aprovação verificável.')
   }
 
-  // Never allow a provider payment ID to be reassigned to another account/subscription.
-  const { data: priorPayment, error: priorPaymentError } = await admin
-    .from('billing_payments')
-    .select('subscription_id,account_id')
-    .eq('provider_payment_id', paymentId)
-    .maybeSingle()
-  if (priorPaymentError) throw new Error('Não foi possível validar o histórico do pagamento.')
-  if (priorPayment && (priorPayment.subscription_id !== subscription.id ||
-      priorPayment.account_id !== subscription.account_id)) {
-    throw new Error('O identificador do pagamento já está vinculado a outra conta.')
+  const paidAt = payment.date_approved ?? null
+  const providerUpdatedAt = payment.date_last_updated
+  if (!providerUpdatedAt || !Number.isFinite(Date.parse(providerUpdatedAt))) {
+    throw new Error('O Mercado Pago não retornou a data de atualização do pagamento.')
   }
 
-  const paidAt = payment.date_approved ?? null
-  const now = new Date().toISOString()
-  const { error: paymentError } = await admin
-    .from('billing_payments')
-    .upsert({
-      subscription_id: subscription.id,
-      account_id: subscription.account_id,
-      provider_payment_id: paymentId,
-      status: payment.status,
-      amount: Number(payment.transaction_amount),
-      currency: payment.currency_id,
-      paid_at: paidAt,
-      updated_at: now,
-    }, { onConflict: 'provider_payment_id' })
+  // The database compares provider timestamps atomically. Delayed workers cannot
+  // overwrite a newer state, and payment IDs cannot move between accounts.
+  const { data: paymentWrite, error: paymentError } = await admin.rpc(
+    'record_mercadopago_payment',
+    {
+      p_subscription_id: subscription.id,
+      p_account_id: subscription.account_id,
+      p_payment_id: paymentId,
+      p_status: payment.status,
+      p_amount: Number(payment.transaction_amount),
+      p_currency: payment.currency_id,
+      p_paid_at: paidAt,
+      p_provider_updated_at: providerUpdatedAt,
+    },
+  )
 
   if (paymentError) throw new Error('Não foi possível registrar a cobrança recorrente.')
+  if (paymentWrite === 'stale') return
+  if (paymentWrite !== 'applied') {
+    throw new Error('O histórico de pagamento retornou um resultado inesperado.')
+  }
+
+  const now = new Date().toISOString()
 
   if (payment.status === 'approved') {
     if (!['authorized', 'paused', 'cancelled'].includes(providerSubscription.status)) {
