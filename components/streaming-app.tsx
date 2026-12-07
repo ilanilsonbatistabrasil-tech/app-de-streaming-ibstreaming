@@ -479,7 +479,7 @@ export function StreamingApp() {
         </div>
       </section>}
       {account && account.role !== 'admin' && <PremiumSubscriptionCard active={account.plan_id === 'premium'} />}
-      <div className="mx-auto max-w-[1600px] px-5 pt-7 sm:px-8 lg:px-12"><StreamingServicesCatalog catalog={platformCatalog} savedIds={savedIds} progressById={progressById} onPlay={playTitle} onToggleList={toggleSaved} /></div>
+      <div className="mx-auto max-w-[1600px] px-5 pt-7 sm:px-8 lg:px-12"><StreamingServicesCatalog catalog={platformCatalog} profileId={profile.id} savedIds={savedIds} progressById={progressById} onPlay={playTitle} onToggleList={toggleSaved} /></div>
       <section id="catalogo" className="mx-auto max-w-[1600px] px-5 pb-16 pt-7 sm:px-8 lg:px-12">
         {!query && !type && continueTitles.length > 0 && <div className="mb-10"><SectionHeading eyebrow="Continue de onde parou" title="Retomar reprodução" />{renderCards(continueTitles, true)}</div>}
         {!query && !type && <SectionHeading eyebrow="Feito para você" title="Explore o catálogo" trailing={<span className="text-xs text-white/40">{catalog.length} títulos</span>} />}
