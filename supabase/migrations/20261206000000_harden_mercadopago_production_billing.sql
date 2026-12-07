@@ -105,3 +105,38 @@ revoke all on function public.claim_mercadopago_webhook_event(text,text,text,tex
 revoke all on function public.reconcile_mercadopago_account_entitlement(uuid) from public, anon, authenticated;
 grant execute on function public.claim_mercadopago_webhook_event(text,text,text,text) to service_role;
 grant execute on function public.reconcile_mercadopago_account_entitlement(uuid) to service_role;
+
+
+-- Daily reconciliation expires access when the last paid monthly period ends,
+-- even when Mercado Pago does not send another payment notification.
+create or replace function public.reconcile_all_mercadopago_entitlements()
+returns integer
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  affected integer := 0;
+  account_record record;
+begin
+  for account_record in
+    select id
+    from public.accounts
+    where role <> 'admin'
+      and (
+        plan_id = 'premium'
+        or exists (
+          select 1 from public.billing_payments p
+          where p.account_id = accounts.id
+        )
+      )
+  loop
+    perform public.reconcile_mercadopago_account_entitlement(account_record.id);
+    affected := affected + 1;
+  end loop;
+  return affected;
+end;
+$$;
+
+revoke all on function public.reconcile_all_mercadopago_entitlements() from public, anon, authenticated;
+grant execute on function public.reconcile_all_mercadopago_entitlements() to service_role;
