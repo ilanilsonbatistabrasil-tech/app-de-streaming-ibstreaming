@@ -12,6 +12,7 @@ import { TitleCard, type TitleRecord } from './title-card'
 import { TvGuide } from './tv-guide'
 import { AdminPanel } from './admin-panel'
 import { PlayerDialog } from './player-dialog'
+import { LiveChannelPlayer } from './live-channel-player'
 import { StreamingServicesCatalog } from './streaming-services'
 
 const supabase = createClient()
@@ -75,94 +76,6 @@ function isOfficialEmbedUrl(source: string | null): boolean {
   }
 }
 
-function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: () => void }) {
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const [playerMessage, setPlayerMessage] = useState('Preparando transmissão…')
-
-  const isOfficialEmbed = isOfficialEmbedUrl(channel.stream_url)
-
-  useEffect(() => {
-    const video = videoRef.current
-    const source = channel.stream_url
-    if (!video || !source || isOfficialEmbed) return
-
-    let hls: HlsInstance | null = null
-    let cancelled = false
-    let script: HTMLScriptElement | null = null
-
-    const startPlayback = () => {
-      if (cancelled) return
-      const Hls = (window as WindowWithHls).Hls
-
-      if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = source
-        setPlayerMessage('Se a transmissão não iniciar, confira se o endereço está ativo e permite reprodução neste site.')
-        void video.play().catch(() => setPlayerMessage('Clique em reproduzir. Se não funcionar, confira o endereço e as permissões da transmissão.'))
-        return
-      }
-
-      if (Hls?.isSupported()) {
-        hls = new Hls({ enableWorker: true })
-        hls.loadSource(source)
-        hls.attachMedia(video)
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal) setPlayerMessage('Falha ao carregar o canal. Verifique se a URL HLS está ativa e permite acesso pelo navegador (CORS).')
-        })
-        setPlayerMessage('Carregando transmissão HLS…')
-        return
-      }
-
-      setPlayerMessage('Este navegador não oferece suporte à reprodução HLS.')
-    }
-
-    const existingHlsScript = document.querySelector<HTMLScriptElement>('script[data-ib-hls="true"]')
-    if ((window as WindowWithHls).Hls) {
-      startPlayback()
-    } else if (existingHlsScript) {
-      existingHlsScript.addEventListener('load', startPlayback, { once: true })
-      existingHlsScript.addEventListener('error', () => setPlayerMessage('Não foi possível carregar o módulo de reprodução HLS.'), { once: true })
-    } else {
-      script = document.createElement('script')
-      script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.6.15/dist/hls.min.js'
-      script.async = true
-      script.dataset.ibHls = 'true'
-      script.onload = startPlayback
-      script.onerror = () => setPlayerMessage('Não foi possível carregar o módulo de reprodução HLS.')
-      document.head.appendChild(script)
-    }
-
-    video.onerror = () => setPlayerMessage('O navegador não conseguiu abrir esta transmissão. Verifique a URL, o formato e o acesso do servidor.')
-    return () => {
-      cancelled = true
-      video.pause()
-      video.removeAttribute('src')
-      video.load()
-      video.onerror = null
-      hls?.destroy()
-    }
-  }, [channel.id, channel.stream_url, isOfficialEmbed])
-
-  return (
-    <div>
-      {isOfficialEmbed ? (
-        <iframe
-          src={channel.stream_url ?? undefined}
-          title={`Transmissão ao vivo - ${channel.name}`}
-          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-          className="aspect-video w-full bg-black"
-        />
-      ) : (
-        <video ref={videoRef} controls autoPlay playsInline preload="none" className="aspect-video w-full bg-black" />
-      )}
-      <p role="status" className="px-5 py-3 text-xs text-white/45">{playerMessage}</p>
-      <div className="flex justify-end px-5 pb-4">
-        <button type="button" onClick={onClose} className="rounded-lg border border-white/10 px-4 py-2 text-xs text-white/70 hover:bg-white/[.06]">Fechar</button>
-      </div>
-    </div>
-  )
-}
 
 function EmptyState({ title, description }: { title: string; description: string }) {
   return <div className="rounded-2xl border border-dashed border-white/10 bg-white/[.015] px-5 py-14 text-center"><CircleHelp size={25} className="mx-auto text-white/25" /><p className="mt-4 text-sm font-medium text-white/70">{title}</p><p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-white/40">{description}</p></div>
@@ -216,7 +129,7 @@ export function StreamingApp() {
   }, { keepPreviousData: true })
   // Catálogo completo e independente para a seção Por plataforma.
   // Os filtros de tipo e busca de Explore o catálogo não devem alterar esta lista.
-  const { data: platformCatalog = [] } = useSWR<TitleRecord[]>(profile ? ['platform-catalog', profile.id] : null, async () => {
+  const { data: platformCatalog = [], isLoading: platformCatalogLoading } = useSWR<TitleRecord[]>(profile ? ['platform-catalog', profile.id] : null, async () => {
     const { data, error } = await supabase.rpc('get_catalog', { p_profile: profile!.id, p_region: 'BR', p_q: null, p_type: null })
     if (error) throw error
     return (data ?? []) as TitleRecord[]
@@ -243,7 +156,9 @@ export function StreamingApp() {
   })
   const savedIds = useMemo(() => savedRows.map((row) => row.title_id), [savedRows])
   const progressById = useMemo(() => new Map(progressRows.map((row) => [row.title_id, row.percent])), [progressRows])
-  const titleMap = useMemo(() => new Map(catalog.map((item) => [item.id, item])), [catalog])
+  // Use o catálogo completo para que a busca/filtro da tela Explorar não esconda
+  // títulos já salvos ou o progresso do usuário.
+  const titleMap = useMemo(() => new Map(platformCatalog.map((item) => [item.id, item])), [platformCatalog])
   const savedTitles = useMemo(() => savedIds.map((id) => titleMap.get(id)).filter((item): item is TitleRecord => Boolean(item) && (!profile?.kids || item!.age <= 10)), [savedIds, titleMap, profile?.kids])
   const continueTitles = useMemo(() => progressRows.filter((row) => row.percent > 0 && row.percent < 100).map((row) => titleMap.get(row.title_id)).filter((item): item is TitleRecord => Boolean(item) && (!profile?.kids || item!.age <= 10)), [progressRows, titleMap, profile?.kids])
 
@@ -289,7 +204,7 @@ export function StreamingApp() {
   }
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = supabase.auth.onAuthStateChange((event: string) => {
       console.info('[IBStreaming login] Evento Supabase Auth:', event)
       window.setTimeout(() => refreshUser(), 0)
     })
@@ -374,11 +289,11 @@ export function StreamingApp() {
       const saved = JSON.parse(raw) as { titleId?: number; currentTime?: number; title?: TitleRecord }
       const savedTitle = saved.title && typeof saved.title.id === 'number' && typeof saved.title.title === 'string'
         ? saved.title
-        : catalog.find((item) => item.id === Number(saved.titleId))
+        : platformCatalog.find((item) => item.id === Number(saved.titleId))
 
       // Registros antigos guardavam apenas o ID. Aguarda o catálogo antes
       // de decidir que o título não existe; registros novos já incluem o título.
-      if (!savedTitle && catalogLoading) return
+      if (!savedTitle && platformCatalogLoading) return
       if (!savedTitle) {
         restoredPlaybackKeyRef.current = playbackStorageKey
         window.localStorage.removeItem(playbackStorageKey)
@@ -400,7 +315,7 @@ export function StreamingApp() {
       restoredPlaybackKeyRef.current = playbackStorageKey
       window.localStorage.removeItem(playbackStorageKey)
     }
-  }, [playbackStorageKey, profile, catalog, catalogLoading])
+  }, [playbackStorageKey, profile, platformCatalog, platformCatalogLoading])
 
   function savePlaybackTime(currentTime: number) {
     if (!playbackStorageKey || !playerTitle || !Number.isFinite(currentTime)) return
