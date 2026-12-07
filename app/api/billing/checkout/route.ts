@@ -126,8 +126,11 @@ export async function POST() {
       return NextResponse.json({ error: 'O serviço de assinatura ainda não está disponível.' }, { status: 503 })
     }
     if (existing) {
-      if (existing.status === 'authorized' || existing.status === 'past_due') {
+      if (existing.status === 'authorized') {
         return NextResponse.json({ error: 'Sua assinatura já está autorizada.' }, { status: 409 })
+      }
+      if (existing.status === 'past_due') {
+        return NextResponse.json({ error: 'Sua assinatura precisa ser regularizada antes de iniciar outra contratação.' }, { status: 409 })
       }
 
       // Retoma a mesma assinatura pendente; nunca cria outra cobrança ao repetir o checkout.
@@ -251,9 +254,8 @@ export async function POST() {
       throw new Error('A assinatura retornada não corresponde à conta ou ao plano solicitado.')
     }
 
-    const validStatuses = ['pending', 'authorized', 'paused', 'cancelled', 'rejected', 'expired']
-    if (!validStatuses.includes(preapproval.status)) {
-      throw new Error('Mercado Pago retornou um status de assinatura não reconhecido.')
+    if (preapproval.status !== 'pending') {
+      throw new Error('A assinatura foi criada, mas retornou um estado que não permite abrir o checkout. A referência foi preservada para reconciliação.')
     }
 
     const { error: updateError } = await admin
