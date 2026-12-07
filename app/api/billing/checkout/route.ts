@@ -250,6 +250,30 @@ export async function POST() {
             error: 'O Mercado Pago já autorizou esta assinatura. A confirmação do pagamento será verificada pelo webhook.',
           }, { status: 409 })
         }
+
+        if (['cancelled', 'rejected', 'expired', 'paused'].includes(preapproval.status)) {
+          const now = new Date().toISOString()
+          const { error: statusError } = await admin
+            .from('billing_subscriptions')
+            .update({
+              status: preapproval.status,
+              next_payment_at: preapproval.next_payment_date ?? null,
+              ...(preapproval.status === 'cancelled' ? { cancelled_at: now } : {}),
+              last_verified_at: now,
+              updated_at: now,
+            })
+            .eq('id', existing.id)
+
+          if (statusError) throw new Error('Não foi possível sincronizar o encerramento da tentativa.')
+          if (['cancelled', 'rejected', 'expired'].includes(preapproval.status)) {
+            return NextResponse.json({
+              error: 'A tentativa anterior foi encerrada no Mercado Pago. Você pode iniciar uma nova contratação.',
+            }, { status: 409 })
+          }
+          return NextResponse.json({
+            error: 'A assinatura está pausada no Mercado Pago e precisa ser regularizada antes de continuar.',
+          }, { status: 409 })
+        }
       }
 
       return NextResponse.json({
