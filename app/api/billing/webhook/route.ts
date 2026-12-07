@@ -177,7 +177,24 @@ async function processVerifiedPayment(
   }
 
   const paymentId = String(payment.id)
+  if (payment.status === 'approved' && !payment.date_approved) {
+    throw new Error('Pagamento aprovado sem data de aprovação verificável.')
+  }
+
+  // Never allow a provider payment ID to be reassigned to another account/subscription.
+  const { data: priorPayment, error: priorPaymentError } = await admin
+    .from('billing_payments')
+    .select('subscription_id,account_id')
+    .eq('provider_payment_id', paymentId)
+    .maybeSingle()
+  if (priorPaymentError) throw new Error('Não foi possível validar o histórico do pagamento.')
+  if (priorPayment && (priorPayment.subscription_id !== subscription.id ||
+      priorPayment.account_id !== subscription.account_id)) {
+    throw new Error('O identificador do pagamento já está vinculado a outra conta.')
+  }
+
   const paidAt = payment.date_approved ?? null
+  const now = new Date().toISOString()
   const { error: paymentError } = await admin
     .from('billing_payments')
     .upsert({
@@ -188,7 +205,7 @@ async function processVerifiedPayment(
       amount: Number(payment.transaction_amount),
       currency: payment.currency_id,
       paid_at: paidAt,
-      updated_at: new Date().toISOString(),
+      updated_at: now,
     }, { onConflict: 'provider_payment_id' })
 
   if (paymentError) throw new Error('Não foi possível registrar a cobrança recorrente.')
@@ -198,71 +215,34 @@ async function processVerifiedPayment(
       throw new Error('Pagamento aprovado sem uma assinatura válida no Mercado Pago.')
     }
 
-    const now = new Date().toISOString()
+    const periodStart = new Date(paidAt as string)
+    const periodEnd = new Date(periodStart)
+    periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1)
+
     const { error: subscriptionError } = await admin
       .from('billing_subscriptions')
       .update({
         status: providerSubscription.status,
         next_payment_at: providerSubscription.next_payment_date ?? null,
-        current_period_start: paidAt ?? now,
-        current_period_end: providerSubscription.next_payment_date ?? null,
-        authorized_at: providerSubscription.status === 'authorized' ? now : undefined,
+        current_period_start: periodStart.toISOString(),
+        current_period_end: periodEnd.toISOString(),
+        ...(providerSubscription.status === 'authorized' ? { authorized_at: now } : {}),
         last_verified_at: now,
         updated_at: now,
       })
       .eq('id', subscription.id)
 
     if (subscriptionError) throw new Error('Não foi possível atualizar o período da assinatura.')
-
-    const { data: account, error: accountError } = await admin
-      .from('accounts')
-      .select('role')
-      .eq('id', subscription.account_id)
-      .maybeSingle()
-
-    if (accountError || !account) throw new Error('A conta associada ao pagamento não foi localizada.')
-
-    // Preserva a conta administrativa sem mudar sua role nem seu plano operacional.
-    if (account.role !== 'admin') {
-      const { error: entitlementError } = await admin
-        .from('accounts')
-        .update({ plan_id: IBSTREAMING_PREMIUM_PLAN.id })
-        .eq('id', subscription.account_id)
-
-      if (entitlementError) throw new Error('Pagamento aprovado, mas o Premium não pôde ser liberado.')
-    }
-    return
   }
 
-  if (payment.status === 'refunded' || payment.status === 'charged_back') {
-    const { data: account, error: accountError } = await admin
-      .from('accounts')
-      .select('role')
-      .eq('id', subscription.account_id)
-      .maybeSingle()
-
-    if (accountError || !account) throw new Error('A conta associada ao estorno não foi localizada.')
-    if (account.role === 'admin') return
-
-    const periodStart = subscription.current_period_start
-    let approvedPaymentsQuery = admin
-      .from('billing_payments')
-      .select('id')
-      .eq('subscription_id', subscription.id)
-      .eq('status', 'approved')
-
-    if (periodStart) approvedPaymentsQuery = approvedPaymentsQuery.gte('paid_at', periodStart)
-
-    const { data: remainingPayments, error: remainingError } = await approvedPaymentsQuery.limit(1)
-    if (remainingError) throw new Error('Não foi possível verificar os pagamentos válidos restantes.')
-
-    if (!remainingPayments?.length) {
-      const { error: revokeError } = await admin
-        .from('accounts')
-        .update({ plan_id: null })
-        .eq('id', subscription.account_id)
-
-      if (revokeError) throw new Error('Não foi possível revogar o Premium após o estorno.')
+  if (payment.status === 'approved' || payment.status === 'refunded' ||
+      payment.status === 'charged_back') {
+    const { error: entitlementError } = await admin.rpc(
+      'reconcile_mercadopago_account_entitlement',
+      { p_account_id: subscription.account_id },
+    )
+    if (entitlementError) {
+      throw new Error('Não foi possível reconciliar o acesso Premium com os pagamentos válidos.')
     }
   }
 }
@@ -293,49 +273,19 @@ export async function POST(request: NextRequest) {
   const admin = createAdminClient()
 
   try {
-    const { data: priorEvent, error: priorEventError } = await admin
-      .from('mercadopago_webhook_events')
-      .select('processing_status,attempt_count,received_at')
-      .eq('request_id', requestId)
-      .maybeSingle()
+    const { data: claimed, error: claimError } = await admin.rpc(
+      'claim_mercadopago_webhook_event',
+      {
+        p_request_id: requestId,
+        p_resource_id: dataId,
+        p_event_type: eventType,
+        p_action: action || null,
+      },
+    )
 
-    if (priorEventError) throw new Error('Não foi possível consultar o histórico do webhook.')
-    if (priorEvent?.processing_status === 'processed') {
+    if (claimError) throw new Error('Não foi possível reservar o processamento do webhook.')
+    if (claimed !== true) {
       return NextResponse.json({ received: true, duplicate: true }, { status: 200 })
-    }
-
-    const processingAge = priorEvent?.received_at
-      ? Date.now() - new Date(priorEvent.received_at).getTime()
-      : Number.POSITIVE_INFINITY
-
-    if (priorEvent?.processing_status === 'processing' && processingAge < 5 * 60 * 1000) {
-      return NextResponse.json({ received: true, duplicate: true }, { status: 200 })
-    }
-
-    const eventWrite = priorEvent
-      ? await admin.from('mercadopago_webhook_events').update({
-          resource_id: dataId,
-          event_type: eventType,
-          action: action || null,
-          processing_status: 'processing',
-          attempt_count: (priorEvent.attempt_count ?? 0) + 1,
-          last_error: null,
-          received_at: new Date().toISOString(),
-        }).eq('request_id', requestId)
-      : await admin.from('mercadopago_webhook_events').insert({
-          request_id: requestId,
-          resource_id: dataId,
-          event_type: eventType,
-          action: action || null,
-          processing_status: 'processing',
-          attempt_count: 1,
-        })
-
-    if (eventWrite.error) {
-      if (eventWrite.error.code === '23505') {
-        return NextResponse.json({ received: true, duplicate: true }, { status: 200 })
-      }
-      throw new Error('Não foi possível registrar o evento recebido.')
     }
 
     const expectedIdentity = getExpectedMercadoPagoIdentity()
