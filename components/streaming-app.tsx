@@ -194,14 +194,14 @@ export function StreamingApp() {
     return data ?? []
   })
   const { data: catalog = [], isLoading: catalogLoading, error: catalogError } = useSWR<TitleRecord[]>(profile ? ['catalog', profile.id, debouncedQuery, type] : null, async () => {
-    const { data, error } = await supabase.rpc('get_catalog_with_metadata', { p_profile: profile!.id, p_region: 'BR', p_q: debouncedQuery || null, p_type: type || null })
+    const { data, error } = await supabase.rpc('get_catalog', { p_profile: profile!.id, p_region: 'BR', p_q: debouncedQuery || null, p_type: type || null })
     if (error) throw error
     return (data ?? []) as TitleRecord[]
   }, { keepPreviousData: true })
   // Catálogo completo e independente para a seção Por plataforma.
   // Os filtros de tipo e busca de Explore o catálogo não devem alterar esta lista.
   const { data: platformCatalog = [], isLoading: platformCatalogLoading } = useSWR<TitleRecord[]>(profile ? ['platform-catalog', profile.id] : null, async () => {
-    const { data, error } = await supabase.rpc('get_catalog_with_metadata', { p_profile: profile!.id, p_region: 'BR', p_q: null, p_type: null })
+    const { data, error } = await supabase.rpc('get_catalog', { p_profile: profile!.id, p_region: 'BR', p_q: null, p_type: null })
     if (error) throw error
     return (data ?? []) as TitleRecord[]
   }, { keepPreviousData: true })
@@ -441,7 +441,7 @@ export function StreamingApp() {
 
   const isAdmin = account?.role === 'admin'
   const visibleChannels = profile.kids ? channels.filter((channel) => channel.kids) : channels
-  const renderCards = (items: TitleRecord[], showProgress = false) => items.length ? <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">{items.map((item) => <TitleCard key={item.id} title={item} progress={showProgress ? progressById.get(item.id) : undefined} saved={savedIds.includes(item.id)} onPlay={(selected) => playTitle(selected)} onToggleList={toggleSaved} />)}</div> : null
+  const renderCards = (items: TitleRecord[], showProgress = false) => items.length ? <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">{items.map((item) => <TitleCard key={item.id} title={item} profileId={profile.id} progress={showProgress ? progressById.get(item.id) : undefined} saved={savedIds.includes(item.id)} onPlay={(selected) => playTitle(selected)} onToggleList={toggleSaved} />)}</div> : null
 
   const navItems: { key: View; label: string; icon: React.ReactNode }[] = [
     { key: 'inicio', label: 'Explorar', icon: <Clapperboard size={16} /> },
