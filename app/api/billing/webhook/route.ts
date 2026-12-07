@@ -51,6 +51,7 @@ function assertSubscriptionMatches(
   preapproval: MercadoPagoPreapproval,
   subscription: {
     account_id: string
+    plan_id: string
     amount: number | string
     currency: string
     payer_email: string
@@ -62,7 +63,8 @@ function assertSubscriptionMatches(
     collectorId: expected.collectorId,
   })
 
-  if (preapproval.external_reference !== subscription.account_id ||
+  if (subscription.plan_id !== IBSTREAMING_PREMIUM_PLAN.id ||
+      preapproval.external_reference !== subscription.account_id ||
       !sameAmount(preapproval.auto_recurring?.transaction_amount, Number(subscription.amount)) ||
       preapproval.auto_recurring?.currency_id !== subscription.currency ||
       subscription.currency !== IBSTREAMING_PREMIUM_PLAN.currency ||
