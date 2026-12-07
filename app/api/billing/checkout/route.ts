@@ -116,7 +116,7 @@ export async function POST() {
       .from('billing_subscriptions')
       .select('id,status,provider_preapproval_id,plan_id,amount,currency,payer_email')
       .eq('account_id', user.id)
-      .in('status', ['pending', 'authorized', 'paused'])
+      .in('status', ['pending', 'authorized', 'paused', 'past_due'])
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
@@ -126,7 +126,7 @@ export async function POST() {
       return NextResponse.json({ error: 'O serviço de assinatura ainda não está disponível.' }, { status: 503 })
     }
     if (existing) {
-      if (existing.status === 'authorized') {
+      if (existing.status === 'authorized' || existing.status === 'past_due') {
         return NextResponse.json({ error: 'Sua assinatura já está autorizada.' }, { status: 409 })
       }
 
@@ -224,11 +224,28 @@ export async function POST() {
       idempotencyKey,
     })
 
+    if (!preapproval.id) {
+      throw new Error('Mercado Pago não retornou o identificador da assinatura criada.')
+    }
+
+    // Persist the provider ID immediately so a later validation failure does not
+    // leave an untraceable external preapproval.
+    const { error: referenceError } = await admin
+      .from('billing_subscriptions')
+      .update({
+        provider_preapproval_id: preapproval.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', pending.id)
+
+    if (referenceError) {
+      throw new Error('A assinatura foi criada no provedor, mas sua referência não pôde ser registrada. Requer reconciliação manual.')
+    }
+
     assertMercadoPagoPreapprovalIdentity(preapproval, expectedIdentity)
 
     const checkoutUrl = checkoutUrlForEnvironment(preapproval)
-    if (!preapproval.id ||
-        preapproval.external_reference !== user.id ||
+    if (preapproval.external_reference !== user.id ||
         Number(preapproval.auto_recurring?.transaction_amount) !== IBSTREAMING_PREMIUM_PLAN.amount ||
         preapproval.auto_recurring?.currency_id !== IBSTREAMING_PREMIUM_PLAN.currency) {
       throw new Error('A assinatura retornada não corresponde à conta ou ao plano solicitado.')
@@ -242,14 +259,13 @@ export async function POST() {
     const { error: updateError } = await admin
       .from('billing_subscriptions')
       .update({
-        provider_preapproval_id: preapproval.id,
         status: preapproval.status,
         next_payment_at: preapproval.next_payment_date ?? null,
         updated_at: new Date().toISOString(),
       })
       .eq('id', pending.id)
 
-    if (updateError) throw new Error('Não foi possível salvar a referência da assinatura.')
+    if (updateError) throw new Error('Não foi possível sincronizar o estado da assinatura.')
 
     return NextResponse.json({
       checkoutUrl,
