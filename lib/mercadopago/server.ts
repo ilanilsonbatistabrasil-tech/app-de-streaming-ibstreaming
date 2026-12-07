@@ -78,7 +78,7 @@ export function getExpectedMercadoPagoIdentity(): MercadoPagoIdentity {
 
   // Nos tokens atuais da conta, o primeiro identificador numérico referencia a aplicação.
   // Bloqueia credenciais de outra aplicação antes de qualquer criação de assinatura.
-  const tokenIdentity = getAccessToken().match(/^(?:APP_USR|TEST)-([0-9]+)-/)
+  const tokenIdentity = getAccessToken().match(/^APP_USR-([0-9]+)-/)
   if (!tokenIdentity || tokenIdentity[1] !== applicationId) {
     throw new Error('O Access Token não corresponde à aplicação Mercado Pago configurada.')
   }
