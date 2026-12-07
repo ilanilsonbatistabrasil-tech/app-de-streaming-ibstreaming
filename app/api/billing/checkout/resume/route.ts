@@ -21,7 +21,8 @@ function trustedCheckoutUrl(value: string): string {
     'www.mercadopago.com',
   ]
 
-  if (url.protocol !== 'https:' || !trustedHosts.includes(url.hostname)) {
+  if (url.protocol !== 'https:' || !trustedHosts.includes(url.hostname) ||
+      url.hostname.startsWith('sandbox.')) {
     throw new Error('Mercado Pago retornou um domínio de checkout não autorizado.')
   }
 
@@ -88,7 +89,7 @@ export async function POST() {
       .from('billing_subscriptions')
       .select('id,plan_id,status,amount,currency,payer_email,provider_preapproval_id')
       .eq('account_id', user.id)
-      .in('status', ['pending', 'authorized', 'paused'])
+      .in('status', ['pending', 'authorized', 'paused', 'past_due'])
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
