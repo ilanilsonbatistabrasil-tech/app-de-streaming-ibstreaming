@@ -25,6 +25,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Autenticação necessária.' }, { status: 401 })
     }
 
+    const { data: account, error: accountError } = await supabase
+      .from('accounts')
+      .select('role,plan_id')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (accountError || (!account || (account.role !== 'admin' && account.plan_id !== 'premium'))) {
+      return NextResponse.json({ error: 'Acesso ao catálogo requer Premium ativo.' }, { status: 403 })
+    }
+
     const { data: visibleTitles, error: catalogError } = await supabase.rpc('get_catalog', {
       p_profile: profileId,
       p_region: 'BR',
