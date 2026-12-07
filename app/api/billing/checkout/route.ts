@@ -55,8 +55,6 @@ function checkoutUrlForEnvironment(preapproval: { init_point?: string }): string
 }
 
 export async function POST() {
-  let pendingId: string | null = null
-
   try {
     if (process.env.VERCEL_ENV !== 'production') {
       return NextResponse.json({ error: 'Este fluxo está habilitado somente em Produção.' }, { status: 403 })
@@ -288,8 +286,6 @@ export async function POST() {
       console.error('[IBStreaming checkout] Could not persist attempt:', insertError?.code ?? 'unknown')
       return NextResponse.json({ error: 'Não foi possível registrar a tentativa de assinatura.' }, { status: 503 })
     }
-
-    pendingId = pending.id
 
     const preapproval = await createPremiumPreapproval({
       payerEmail,
