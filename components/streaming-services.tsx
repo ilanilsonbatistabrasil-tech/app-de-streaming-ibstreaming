@@ -10,8 +10,9 @@ const supabase = createClient()
 type Service = { id: number; name: string; slug: string; active: boolean; sort_order: number }
 type Association = { title_id: number; service_id: number }
 
-export function StreamingServicesCatalog({ catalog, savedIds, progressById, onPlay, onToggleList }: {
+export function StreamingServicesCatalog({ catalog, profileId, savedIds, progressById, onPlay, onToggleList }: {
   catalog: TitleRecord[]
+  profileId: string
   savedIds: number[]
   progressById: Map<number, number>
   onPlay: (title: TitleRecord) => void
@@ -48,7 +49,7 @@ export function StreamingServicesCatalog({ catalog, savedIds, progressById, onPl
       {shown.map((service) => {
         const titles = visible(service.id).filter((title) => selectedType === 'todos' || title.type === selectedType)
         if (!titles.length) return null
-        return <div key={service.id}><div className="mb-4 flex items-center justify-between"><h3 className="text-base font-semibold text-white">{service.name}</h3><span className="text-[11px] text-white/35">{titles.length} {selectedType === 'filme' ? 'filmes' : selectedType === 'serie' ? 'séries' : selectedType === 'documentario' ? 'documentários' : selectedType === 'anime' ? 'animes' : 'títulos'}</span></div><div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">{titles.map((title) => <TitleCard key={title.id} title={title} progress={progressById.get(title.id)} saved={savedIds.includes(title.id)} onPlay={onPlay} onToggleList={onToggleList} />)}</div></div>
+        return <div key={service.id}><div className="mb-4 flex items-center justify-between"><h3 className="text-base font-semibold text-white">{service.name}</h3><span className="text-[11px] text-white/35">{titles.length} {selectedType === 'filme' ? 'filmes' : selectedType === 'serie' ? 'séries' : selectedType === 'documentario' ? 'documentários' : selectedType === 'anime' ? 'animes' : 'títulos'}</span></div><div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">{titles.map((title) => <TitleCard key={title.id} title={title} profileId={profileId} progress={progressById.get(title.id)} saved={savedIds.includes(title.id)} onPlay={onPlay} onToggleList={onToggleList} />)}</div></div>
       })}
     </div>
     {shown.every((service) => visible(service.id).filter((title) => selectedType === 'todos' || title.type === selectedType).length === 0) && <p className="rounded-xl border border-dashed border-white/10 px-5 py-8 text-center text-xs text-white/40">Ainda não há títulos deste tipo vinculados a este serviço para o seu perfil e região.</p>}
