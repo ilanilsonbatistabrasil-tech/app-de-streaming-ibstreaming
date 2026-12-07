@@ -445,7 +445,7 @@ export function StreamingApp() {
   }
 
   if (authError) return <AuthScreen onAuthenticated={() => refreshUser()} />
-  if (authLoading && user === undefined) return <main className="grid min-h-screen place-items-center bg-[#080a0c]"><div className="flex items-center gap-3 text-sm text-white/55"><span className="size-4 animate-spin rounded-full border-2 border-white/15 border-t-[#e6b85c]" />Preparando sua sessão…</div></main>
+  if (authLoading && user === undefined) return <PublicLanding onLogin={() => setShowLogin(true)} />
   if (!user) return showLogin ? <AuthScreen onAuthenticated={() => refreshUser()} /> : <PublicLanding onLogin={() => setShowLogin(true)} />
   if (!profileReady) return <main className="grid min-h-screen place-items-center bg-[#080a0c]"><div className="flex items-center gap-3 text-sm text-white/55"><span className="size-4 animate-spin rounded-full border-2 border-white/15 border-t-[#e6b85c]" />Carregando seus perfis…</div></main>
   if (!profile) return <ProfilePicker profiles={profiles} onCreated={() => refreshProfiles()} onSelect={(selected) => { window.localStorage.setItem(`ibstreaming-profile:${userId}`, selected.id); setProfile(selected); window.localStorage.setItem(`ibstreaming-view:${userId}:${selected.id}`, 'inicio'); setView('inicio') }} />
