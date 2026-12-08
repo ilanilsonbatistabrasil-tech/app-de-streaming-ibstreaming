@@ -31,9 +31,13 @@ export async function GET(request: Request) {
   const suppliedToken = url.searchParams.get('token')
   let authorized = false
 
-  if (expectedToken && suppliedToken && expectedToken.length === suppliedToken.length) {
-    const { timingSafeEqual } = await import('node:crypto')
-    authorized = timingSafeEqual(Buffer.from(expectedToken), Buffer.from(suppliedToken))
+  if (expectedToken && suppliedToken) {
+    const expectedBytes = Buffer.from(expectedToken)
+    const suppliedBytes = Buffer.from(suppliedToken)
+    if (expectedBytes.length === suppliedBytes.length) {
+      const { timingSafeEqual } = await import('node:crypto')
+      authorized = timingSafeEqual(expectedBytes, suppliedBytes)
+    }
   }
 
   if (!authorized) {
@@ -65,9 +69,9 @@ export async function GET(request: Request) {
   }
 
   const titles = (titlesResult.data ?? []) as PlaylistTitle[]
-  const media = new Map((mediaResult.data ?? []).map((item) => [item.title_id, item.video_url]))
-  const rights = new Map((rightsResult.data ?? []).map((item) => [item.title_id, item]))
-  const metadata = new Map((metadataResult.data ?? []).map((item) => [item.title_id, item.poster_url]))
+  const media = new Map<number, string>((mediaResult.data ?? []).map((item) => [item.title_id, item.video_url] as const))
+  const rights = new Map<number, { regions: string[]; starts_on: string; ends_on: string }>((rightsResult.data ?? []).map((item) => [item.title_id, item] as const))
+  const metadata = new Map<number, string | null>((metadataResult.data ?? []).map((item) => [item.title_id, item.poster_url] as const))
   const lines = ['#EXTM3U', '#PLAYLIST:IBSTREAMING']
 
   for (const title of titles) {
