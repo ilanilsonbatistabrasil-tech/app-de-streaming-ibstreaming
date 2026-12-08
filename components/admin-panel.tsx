@@ -20,6 +20,7 @@ import { createClient } from '@/lib/supabase/client'
 import type { TitleRecord } from './title-card'
 import { StreamingServicesAdmin } from './streaming-services'
 import { AdminUsers } from './admin-users'
+import { PlaylistGenerator } from './playlist-generator'
 
 type Plan = {
   id: string
@@ -1419,6 +1420,8 @@ export function AdminPanel() {
           </div>
         </div>
       </section>
+
+      <PlaylistGenerator />
 
       {/* Serviços de streaming */}
       <div className="mt-8">
