@@ -42,9 +42,12 @@ as $function$
   join public.profiles p
     on p.id = p_profile
    and p.user_id = (select auth.uid())
+  join public.accounts a
+    on a.id = (select auth.uid())
   left join public.title_catalog_metadata m on m.title_id = t.id
   where p_region = any(r.regions)
     and current_date between r.starts_on and r.ends_on
+    and (a.role = 'admin' or (r.min_plan = 'premium' and a.plan_id = r.min_plan))
     and (not p.kids or t.age <= 10)
     and (p_type is null or t.type = p_type)
     and (
