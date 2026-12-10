@@ -7,12 +7,12 @@ const highlights = [
   {
     title: 'Filmes',
     subtitle: 'Grandes histórias para descobrir',
-    image: 'publicimagesfilmes.png.png',
+    image: '/images/publicimagesfilmes.png.png',
   },
   {
     title: 'Séries',
     subtitle: 'Uma história puxa a outra',
-    image: 'publicimagesséries.png.jpg',
+    image: '/images/publicimagesséries.png.jpg',
   },
   {
     title: 'Animes',
