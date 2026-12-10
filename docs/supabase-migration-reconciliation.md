@@ -144,3 +144,43 @@ A consulta de grants identificou privilégios de tabela para `authenticated` em 
 Ainda não é seguro criar uma baseline executável: faltam os oito SQL originais e uma exportação/backup consistente do schema completo, incluindo definições de funções, políticas, grants, extensões e objetos fora de `public`. O inventário acima é somente leitura e serve como mapa de validação, não como baseline de restauração.
 
 Nenhuma migration, grant, policy, função, tabela, índice ou dado foi alterado nesta rodada. Nenhuma branch de banco Supabase foi criada; o projeto continua sem branch de desenvolvimento isolada identificada.
+
+
+## Terceira rodada: verificação final do deploy e advisors — 2026-12-10
+
+### Vercel Preview
+
+O deployment `dpl_7Y5GXjn9MdVTrVJuZALZb51XTL9D` foi consultado novamente e está em estado **READY**.
+
+- Projeto: `app-de-streaming-ibstreaming`
+- Branch: `improvements/mercadopago-integration`
+- Commit: `f9ef6e59a9c050f6f8975a8e06ff436e4d5f0c01`
+- URL: https://app-de-streaming-ibstreaming-4x0jua3b4-ilanilson.vercel.app
+- Alias Preview: https://app-de-streaming-ibstreaming-git-improvements-d42e47-ilanilson.vercel.app
+
+Este é somente um deployment Preview. Nenhuma promoção para produção foi realizada.
+
+### Estado do projeto Supabase
+
+O projeto `idhtndbidzpwsnlqlbkz` respondeu como `ACTIVE_HEALTHY`, PostgreSQL 17.12.0.000. A listagem confirmou os mesmos 16 registros de migrations descritos acima.
+
+### Advisors de segurança
+
+O advisor de segurança atual reportou:
+
+1. **Sem políticas RLS em três tabelas de cobrança:** `billing_payments`, `billing_subscriptions` e `mercadopago_webhook_events`. RLS está habilitado nessas tabelas, mas não há policies. Isso não prova exposição pública por si só: é necessário validar os grants e o caminho de acesso server-side/service_role. Não criar policies permissivas nem alterar os grants sem confirmar o modelo de acesso.
+2. **Dez funções SECURITY DEFINER executáveis por authenticated:** o linter inclui RPCs de catálogo/reprodução/perfil e funções administrativas. As definições consultadas de `can_play`, `get_catalog`, `get_catalog_with_metadata`, `get_stream`, `is_admin`, `owns_profile`, `set_profile_pin`, `delete_title_admin` e `delete_streaming_service_admin` mostram verificações internas de identidade, perfil ou administrador em seus caminhos relevantes. Isso não substitui uma revisão individual de cada RPC e seus argumentos. Não revogar EXECUTE em lote, pois isso pode quebrar funções legítimas da aplicação.
+3. **Proteção contra senhas comprometidas desativada** no Supabase Auth. Recomenda-se ativar pelo painel depois de avaliar o fluxo de login e recuperação, sem fazer essa alteração automaticamente nesta auditoria.
+
+### Advisors de performance
+
+- Cinco índices foram sinalizados como não utilizados: `title_rights_min_plan_idx`, `title_streaming_services_service_idx`, `accounts_plan_id_idx`, `mercadopago_webhook_events_status_received_idx` e `billing_subscriptions_plan_id_idx`.
+- Quatro tabelas têm políticas permissivas sobrepostas para SELECT: `channel_schedule`, `channels`, `streaming_services` e `title_streaming_services`.
+
+Os avisos de índice não justificam remoção automática: o banco pode ter pouco tráfego/histórico de estatísticas, e alguns índices são importantes para consultas futuras, integridade ou operações específicas. As políticas sobrepostas podem ser otimizadas depois de confirmar equivalência lógica e medir planos de consulta. Nenhum índice ou policy foi alterado.
+
+### Encerramento e decisão
+
+A auditoria documental e de leitura foi concluída. O deployment Preview está READY, o banco está saudável e os principais alertas foram registrados. **O projeto não está certificado como pronto para baseline executável ou para mudanças de segurança em produção**, porque oito fontes de migration seguem sem recuperação e os avisos de segurança precisam de revisão individual com testes funcionais.
+
+Não foram executadas operações de escrita no Supabase. Não houve alterações em contas, perfis, plano Premium, assinaturas, pagamentos, catálogo, mídia, direitos, grants, policies, funções, triggers ou índices. Não houve cobrança Mercado Pago. Não houve merge, alteração de `main` ou deploy de produção.
