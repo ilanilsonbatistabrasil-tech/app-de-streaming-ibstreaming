@@ -2,11 +2,25 @@
 
 import { ArrowRight, Clapperboard, Play, ShieldCheck, Sparkles, Tv2 } from 'lucide-react'
 
+
 const highlights = [
-  { title: 'Filmes', subtitle: 'Grandes histórias para descobrir', image: 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=900&q=85' },
-  { title: 'Séries', subtitle: 'Uma história puxa a outra', image: 'https://images.unsplash.com/photo-1524985069026-dd778a71c7b4?auto=format&fit=crop&w=900&q=85' },
-  { title: 'Animes', subtitle: 'Universos que vão além', image: '/images/Heróis de Anime em Energia Cósmica (1).png' },
+  {
+    title: 'Filmes',
+    subtitle: 'Grandes histórias para descobrir',
+    image: 'publicimagesfilmes.png.png',
+  },
+  {
+    title: 'Séries',
+    subtitle: 'Uma história puxa a outra',
+    image: '/images/series.png',
+  },
+  {
+    title: 'Animes',
+    subtitle: 'Universos que vão além',
+    image: '/images/Heróis de Anime em Energia Cósmica (1).png',
+  },
 ]
+
 
 export function PublicLanding({ onLogin }: { onLogin: () => void }) {
   return (
