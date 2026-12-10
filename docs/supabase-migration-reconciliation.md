@@ -1,0 +1,82 @@
+# Reconciliação de migrations do Supabase — IBSTREAMING
+
+Data da auditoria: 2026-12-10  
+Projeto Supabase: `idhtndbidzpwsnlqlbkz`  
+Branch de referência: `improvements/mercadopago-integration`
+
+## Escopo e segurança
+
+Este documento registra uma comparação somente leitura entre o histórico de migrations do Supabase de produção, os arquivos versionados em `main` e os arquivos da branch Preview.
+
+**Nenhuma migration foi aplicada, reparada ou removida.** Nenhum dado, usuário, perfil, plano, credencial, cobrança ou assinatura foi alterado. Não executar este documento como SQL.
+
+## Resultado do histórico real do Supabase
+
+O schema `supabase_migrations.schema_migrations` e a ferramenta de listagem do Supabase retornaram os mesmos 16 registros:
+
+| Versão registrada | Nome registrado | Correspondência encontrada no Git |
+|---|---|---|
+| 20261129031807 | tighten_public_table_privileges | Arquivo-fonte não localizado em `main` nem na branch Preview atual |
+| 20261129032031 | optimize_rls_and_foreign_key_indexes | Arquivo-fonte não localizado em `main` nem na branch Preview atual |
+| 20261201003340 | restore_admin_catalog_table_access | Arquivo-fonte não localizado em `main` nem na branch Preview atual |
+| 20261201005147 | admin_delete_title | A função atual corresponde ao conteúdo de `202611300001_admin_delete_title.sql` na branch Preview; versão/nome não coincidem |
+| 20261201005949 | admin_delete_streaming_service | Arquivo-fonte não localizado; definição da função atual foi recuperada do banco |
+| 20261201010813 | ibstreaming_single_premium_plan | Arquivo-fonte não localizado; o estado atual contém somente o plano Premium |
+| 20261201202108 | mercadopago_billing_foundation | Conteúdo correspondente em `202612010001_mercadopago_billing_foundation.sql`; versão registrada diferente |
+| 20261201202222 | billing_one_open_subscription | Conteúdo correspondente em `202612010002_billing_one_open_subscription.sql`; versão registrada diferente |
+| 20261205012729 | remove_legacy_mercadopago_tables | Arquivo-fonte não localizado; não reconstruir nem reaplicar por suposição |
+| 20261205025922 | restore_mercadopago_billing_tables | Correspondência exata em `20261205025922_restore_mercadopago_billing_tables.sql` |
+| 20261205042912 | grant_service_role_select_accounts | Arquivo-fonte não localizado; concessão SELECT a `service_role` confirmada no estado atual |
+| 20261205043208 | grant_service_role_select_plans | Arquivo-fonte não localizado; concessão SELECT a `service_role` confirmada no estado atual |
+| 20261206164331 | premium_live_access_admin_playback_fix | Estado das funções/políticas corresponde ao propósito de `202612010003_premium_live_access.sql`; versão registrada diferente |
+| 20261207020713 | harden_mercadopago_production_billing | Estado atual corresponde aos componentes principais de `20261206220000_harden_mercadopago_production_billing.sql`, que está em `main`, não na branch Preview |
+| 20261208030222 | profile_scoped_catalog_metadata | Correspondência exata em `20261208030222_profile_scoped_catalog_metadata.sql` |
+| 20261208030259 | index_billing_subscriptions_plan_id | Correspondência exata em `20261208030259_index_billing_subscriptions_plan_id.sql` |
+
+Observação: uma correspondência de função, índice ou estado de tabela confirma o estado observado, mas não prova que o SQL histórico original era idêntico. Para os arquivos ausentes, o SQL original não foi recuperado e não deve ser inventado.
+
+## Diferenças entre branches
+
+Na leitura dos diretórios de migrations:
+
+- Branch Preview `improvements/mercadopago-integration`: 14 arquivos.
+- Branch `main`: 8 arquivos.
+- As branches estão divergentes: Preview 149 commits à frente e 52 atrás de `main`.
+- O arquivo de hardening do Mercado Pago está em `main`, mas não está no diretório atual da branch Preview.
+- O histórico de produção contém 16 migrations; a contagem de arquivos Git não é equivalente à contagem do histórico aplicado.
+
+**Não fazer merge automático, rebase automático, reset de migrations nem aplicar novamente arquivos que já possuem efeitos no banco.**
+
+## Estado de produção conferido
+
+- Tabelas de cobrança existentes: `billing_subscriptions`, `billing_payments`, `mercadopago_webhook_events`.
+- RLS habilitado nas tabelas públicas conferidas.
+- Funções de reconciliação, registro de pagamento e claim de webhook estão restritas a `service_role`.
+- `provider_updated_at` existe em `billing_payments`.
+- Índice `billing_subscriptions_plan_id_idx` existe.
+- Há dois índices únicos parciais sobre tentativas de assinatura:
+  - `billing_subscriptions_one_open_per_account_idx`: pending, authorized, paused.
+  - `billing_subscriptions_one_live_per_account`: pending, authorized, paused, past_due.
+  O segundo cobre um conjunto maior de estados. O primeiro parece redundante, mas nenhum índice deve ser removido sem validar o código, consultas e integridade dos dados.
+- Plano: somente `premium`, R$ 37,99, 3 telas, 4K, sem anúncios.
+- Conta administrativa preservada com `role = admin` e `plan_id = NULL`. Isso é intencional: a função de acesso operacional reconhece o papel admin; não atribuir Premium à conta administrativa.
+- Nenhuma assinatura ou pagamento consta como criado nesta auditoria.
+
+## Alertas de segurança observados
+
+1. A proteção do Supabase Auth contra senhas comprometidas está desativada. Ativar pelo painel Auth somente após validar a experiência de login e recuperação.
+2. O linter do Supabase reporta 10 funções `SECURITY DEFINER` executáveis por `authenticated`. As funções inspecionadas incluem verificações internas de usuário/perfil/admin. Não revogar permissões em lote: algumas são RPCs necessárias à aplicação.
+3. As funções administrativas de exclusão verificam `auth.uid()` e `is_admin()`; a política de atualização de contas e os privilégios de coluna não concedem ao usuário comum alteração de `plan_id`.
+
+## Sequência segura recomendada
+
+1. **Congelar o histórico atual como referência:** guardar a lista dos 16 registros e os esquemas/definições atuais, sem executar DDL.
+2. **Recuperar fontes históricas ausentes:** procurar snapshots/backup, commits antigos, logs de implantação e histórico do projeto para as migrations sem arquivo. Não reconstruir SQL original por adivinhação.
+3. **Validar o estado atual contra cada intenção:** privilégios, RLS, índices, constraints, funções, triggers e políticas. Marcar cada item como confirmado, parcial ou sem evidência.
+4. **Preparar uma baseline versionada separada:** somente depois de recuperar as fontes e comparar o schema completo. A baseline deve representar o estado existente, não reaplicar mudanças históricas.
+5. **Testar em ambiente isolado/Preview:** validar login, criação de conta sem Premium automático, admin sem alteração de papel/plano, acesso Premium após confirmação real, expiração/revogação e webhooks idempotentes. Não gerar cobrança real para teste técnico.
+6. **Revisão final antes de produção:** apresentar o diff exato e obter autorização explícita antes de qualquer migration ou alteração de configuração de segurança.
+
+## Limites desta execução
+
+Este commit contém apenas documentação de auditoria na branch Preview. Não altera `main`, não cria deployment, não aplica migrations e não modifica o banco Supabase.
