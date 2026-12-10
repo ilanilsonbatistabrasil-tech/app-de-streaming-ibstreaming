@@ -47,6 +47,7 @@ type Channel = {
   name: string
   kids: boolean
   stream_url: string | null
+  backup_stream_url: string | null
 }
 
 type ChannelSchedule = {
@@ -140,7 +141,7 @@ export function AdminPanel() {
   } = useSWR<Channel[]>('admin-channels', async () => {
     const { data, error } = await supabase
       .from('channels')
-      .select('id,name,kids,stream_url')
+      .select('id,name,kids,stream_url,backup_stream_url')
       .order('name')
 
     if (error) throw error
@@ -188,6 +189,7 @@ export function AdminPanel() {
   const [channelName, setChannelName] = useState('')
   const [channelKids, setChannelKids] = useState(false)
   const [channelStreamUrl, setChannelStreamUrl] = useState('')
+  const [channelBackupStreamUrl, setChannelBackupStreamUrl] = useState('')
   const [channelBusy, setChannelBusy] = useState(false)
   const [channelDeleteBusyId, setChannelDeleteBusyId] = useState<string | null>(null)
   const [channelNotice, setChannelNotice] = useState('')
@@ -469,6 +471,7 @@ export function AdminPanel() {
     setChannelName(item?.name ?? '')
     setChannelKids(item?.kids ?? false)
     setChannelStreamUrl(item?.stream_url ?? '')
+    setChannelBackupStreamUrl(item?.backup_stream_url ?? '')
   }
 
   function clearChannelForm() {
@@ -476,6 +479,7 @@ export function AdminPanel() {
     setChannelName('')
     setChannelKids(false)
     setChannelStreamUrl('')
+    setChannelBackupStreamUrl('')
     setChannelNotice('')
   }
 
@@ -486,6 +490,7 @@ export function AdminPanel() {
 
     const cleanName = channelName.trim()
     const cleanUrl = channelStreamUrl.trim()
+    const cleanBackupUrl = channelBackupStreamUrl.trim()
 
     if (!cleanName) {
       setChannelNotice('Informe o nome do canal.')
@@ -493,7 +498,12 @@ export function AdminPanel() {
     }
 
     if (cleanUrl && !validHttpsUrl(cleanUrl)) {
-      setChannelNotice('A transmissão precisa usar uma URL HTTPS válida.')
+      setChannelNotice('A transmissão principal precisa usar uma URL HTTPS válida.')
+      return
+    }
+
+    if (cleanBackupUrl && !validHttpsUrl(cleanBackupUrl)) {
+      setChannelNotice('A fonte reserva precisa usar uma URL HTTPS válida.')
       return
     }
 
@@ -504,6 +514,7 @@ export function AdminPanel() {
         name: cleanName,
         kids: channelKids,
         stream_url: cleanUrl ? new URL(cleanUrl).toString() : null,
+        backup_stream_url: cleanBackupUrl ? new URL(cleanBackupUrl).toString() : null,
       }
 
       const result = channelId
@@ -1160,8 +1171,19 @@ export function AdminPanel() {
               />
             </label>
 
+            <label className="flex flex-col gap-2 text-xs text-white/60">
+              Fonte reserva (opcional)
+              <input
+                className="field-dark"
+                type="url"
+                value={channelBackupStreamUrl}
+                onChange={(event) => setChannelBackupStreamUrl(event.target.value)}
+                placeholder="https://servidor-alternativo.com/live.m3u8"
+              />
+            </label>
+
             <p className="-mt-2 text-[10px] leading-4 text-white/35">
-              Informe somente uma transmissão que você tenha autorização para distribuir.
+              A reserva só será usada se a principal falhar. Cadastre apenas uma fonte que você tenha autorização para distribuir.
             </p>
 
             <label className="flex items-center gap-2 text-xs text-white/65">

@@ -23,7 +23,7 @@ type Profile = { id: string; name: string; kids: boolean }
 type Account = { id: string; name: string; role: string; plan_id: string | null }
 type SavedRow = { title_id: number; added_at: string }
 type ProgressRow = { title_id: number; percent: number; updated_at: string }
-type Channel = { id: string; name: string; kids: boolean; stream_url: string | null }
+type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; backup_stream_url: string | null }
 type Schedule = { channel_id: string; slot: number; program: string }
 type View = 'inicio' | 'lista' | 'ao-vivo' | 'admin'
 
@@ -218,9 +218,23 @@ export function StreamingApp() {
     return data ?? []
   })
   const { data: channels = [] } = useSWR<Channel[]>(userId && hasPremiumAccess ? ['channels', userId] : null, async () => {
-    const { data, error } = await supabase.from('channels').select('id,name,kids,stream_url').order('name')
-    if (error) throw error
-    return data ?? []
+    // O PostgREST aplica um limite por resposta (frequentemente 1.000 linhas).
+    // Buscar em páginas evita que a grade ao vivo mostre apenas o primeiro lote.
+    const pageSize = 1000
+    const allChannels: Channel[] = []
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('channels')
+        .select('id,name,kids,stream_url,backup_stream_url')
+        .order('name', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1)
+      if (error) throw error
+      const page = data ?? []
+      allChannels.push(...page)
+      if (page.length < pageSize) break
+    }
+    return allChannels
   })
   const { data: schedule = [] } = useSWR<Schedule[]>(userId && hasPremiumAccess ? ['channel-schedule', userId] : null, async () => {
     const { data, error } = await supabase.from('channel_schedule').select('channel_id,slot,program').order('slot')

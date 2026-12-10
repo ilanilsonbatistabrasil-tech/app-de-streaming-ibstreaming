@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, Captions, Gauge, Maximize, Monitor, MoreVertical, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 
-type Channel = { id: string; name: string; kids: boolean; stream_url: string | null }
+type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; backup_stream_url: string | null }
 
 type Track = {
   id: number
@@ -86,17 +86,61 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
   const [muted, setMuted] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
+  const [attemptState, setAttemptState] = useState({ channelId: channel.id, attempt: 0 })
 
+  const attemptIndex = attemptState.channelId === channel.id ? attemptState.attempt : 0
   const source = channel.stream_url
+  const backupSource = channel.backup_stream_url
+  // Páginas HTTPS não podem reproduzir com segurança uma origem HTTP externa:
+  // o navegador bloqueia mixed content. Não reescrevemos HTTP para HTTPS,
+  // pois isso não torna a origem segura nem garante que ela ofereça TLS.
+  const sources = [source, backupSource].filter((item, index, all): item is string => {
+    if (!item || all.indexOf(item) !== index) return false
+    try {
+      return new URL(item).protocol === 'https:'
+    } catch {
+      return false
+    }
+  })
+  const activeSource = sources[Math.min(Math.floor(attemptIndex / 2), Math.max(0, sources.length - 1))] ?? null
   const officialEmbed = isOfficialEmbedUrl(source)
 
   useEffect(() => {
     const video = videoRef.current
-    if (!video || !source || officialEmbed) return
+    if (!video || officialEmbed) return
+    if (!activeSource) {
+      setPlayerMessage(source
+        ? 'Esta transmissão não possui uma origem HTTPS válida. O navegador bloqueia fontes HTTP em páginas seguras; é necessário cadastrar uma URL HTTPS autorizada.'
+        : 'Este canal ainda não possui uma URL de transmissão cadastrada.')
+      return
+    }
     const activeVideo = video
-    const activeSource = source
 
     let cancelled = false
+    let recoveryScheduled = false
+    let watchdog: ReturnType<typeof setTimeout> | null = null
+    const maxAttempts = Math.max(1, sources.length) * 2
+    const advanceAttempt = (reason: string) => {
+      if (cancelled || recoveryScheduled) return
+      recoveryScheduled = true
+      if (watchdog) clearTimeout(watchdog)
+      const nextAttempt = attemptIndex + 1
+      if (nextAttempt >= maxAttempts) {
+        setPlayerMessage('Não foi possível recuperar este canal. Confira a origem ou tente novamente manualmente.')
+        setAttemptState({ channelId: channel.id, attempt: maxAttempts })
+        return
+      }
+      setPlayerMessage(`${reason} Tentando recuperar a transmissão…`)
+      setAttemptState({ channelId: channel.id, attempt: nextAttempt })
+    }
+    const armWatchdog = () => {
+      if (watchdog) clearTimeout(watchdog)
+      watchdog = setTimeout(() => advanceAttempt('A transmissão parou de responder.'), 20000)
+    }
+    if (attemptIndex >= maxAttempts) {
+      setPlayerMessage('Não foi possível recuperar este canal. Confira a origem ou tente novamente manualmente.')
+      return
+    }
     let activePlayer: ShakaPlayer | null = null
     const progressive = /\.(mp4|m4v|webm|ogv)(?:$|[?#])/i.test(activeSource)
 
@@ -135,7 +179,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
     const handleShakaError: EventListener = (event) => {
       const detail = (event as CustomEvent).detail
       console.error('[IBStreaming live Shaka] Erro:', detail)
-      if (!cancelled) setPlayerMessage('Falha na transmissão. Verifique a fonte, o formato, o CORS e as permissões do provedor.')
+      if (detail?.severity === 2) advanceAttempt('A origem apresentou uma falha crítica.')
     }
 
     async function start() {
@@ -172,7 +216,12 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
         // e as variantes disponíveis no manifesto de cada canal.
         activePlayer.configure({
           abr: { enabled: true },
-          streaming: { bufferingGoal: 30, rebufferingGoal: 2 },
+          manifest: { retryParameters: { maxAttempts: 4, baseDelay: 500, backoffFactor: 2, fuzzFactor: 0.5 } },
+          streaming: {
+            bufferingGoal: 30,
+            rebufferingGoal: 2,
+            retryParameters: { maxAttempts: 4, baseDelay: 500, backoffFactor: 2, fuzzFactor: 0.5 },
+          },
         })
 
         await activePlayer.load(activeSource)
@@ -182,18 +231,25 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
         setPlayerMessage('Transmissão pronta. Clique em reproduzir.')
       } catch (error) {
         console.error('[IBStreaming live] Não foi possível iniciar:', error)
-        if (!cancelled) setPlayerMessage('Não foi possível iniciar este canal. Confira o endereço, o formato e as permissões da transmissão.')
+        advanceAttempt('Não foi possível iniciar a origem atual.')
       }
     }
 
-    activeVideo.onerror = () => {
-      if (!cancelled) setPlayerMessage('O navegador não conseguiu abrir esta transmissão. Verifique o endereço, o formato e o CORS.')
-    }
+    activeVideo.onerror = () => advanceAttempt('O navegador não conseguiu abrir esta origem.')
+    const handleWaiting = () => { if (!activeVideo.paused) armWatchdog() }
+    const handlePlaying = () => { if (watchdog) clearTimeout(watchdog); watchdog = null; setPlayerMessage('Transmissão ao vivo') }
+    activeVideo.addEventListener('waiting', handleWaiting)
+    activeVideo.addEventListener('stalled', handleWaiting)
+    activeVideo.addEventListener('playing', handlePlaying)
 
     void start()
 
     return () => {
       cancelled = true
+      if (watchdog) clearTimeout(watchdog)
+      activeVideo.removeEventListener('waiting', handleWaiting)
+      activeVideo.removeEventListener('stalled', handleWaiting)
+      activeVideo.removeEventListener('playing', handlePlaying)
       activeVideo.pause()
       activeVideo.onerror = null
       activeVideo.removeAttribute('src')
@@ -208,7 +264,7 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
         void currentPlayer.destroy()
       }
     }
-  }, [channel.id, source, officialEmbed])
+  }, [channel.id, source, backupSource, officialEmbed, attemptIndex])
 
   function changeAudio(id: string) {
     const player = playerRef.current
@@ -397,6 +453,11 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
         </div>
       </div>
       <p role="status" className="px-5 py-3 text-xs text-white/45">{playerMessage}</p>
+      {attemptIndex >= Math.max(1, sources.length) * 2 && (
+        <div className="px-5 pb-3">
+          <button type="button" onClick={() => setAttemptState({ channelId: channel.id, attempt: 0 })} className="rounded-lg border border-[#e6b85c]/30 px-4 py-2 text-xs text-[#e6b85c] hover:bg-[#e6b85c]/10">Tentar novamente</button>
+        </div>
+      )}
       <div className="flex justify-end px-5 pb-4">
         <button type="button" onClick={onClose} className="rounded-lg border border-white/10 px-4 py-2 text-xs text-white/70 hover:bg-white/[.06]">Fechar</button>
       </div>
