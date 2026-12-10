@@ -79,4 +79,4 @@ Na leitura dos diretórios de migrations:
 
 ## Limites desta execução
 
-Este commit contém apenas documentação de auditoria na branch Preview. Não altera `main`, não cria deployment, não aplica migrations e não modifica o banco Supabase.
+Este commit contém apenas documentação de auditoria na branch Preview. Não altera `main`, não promove nem implanta em produção e não aplica migrations. O push na branch pode disparar automaticamente um build/deployment Preview no Vercel; esse build foi verificado separadamente. O banco Supabase não foi modificado.
