@@ -101,20 +101,21 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
     const activeVideo = video
 
     let cancelled = false
+    let recoveryScheduled = false
     let watchdog: ReturnType<typeof setTimeout> | null = null
     const maxAttempts = Math.max(1, sources.length) * 2
     const advanceAttempt = (reason: string) => {
-      if (cancelled) return
+      if (cancelled || recoveryScheduled) return
+      recoveryScheduled = true
       if (watchdog) clearTimeout(watchdog)
+      const nextAttempt = attemptIndex + 1
+      if (nextAttempt >= maxAttempts) {
+        setPlayerMessage('Não foi possível recuperar este canal. Confira a origem ou tente novamente manualmente.')
+        setAttemptState({ channelId: channel.id, attempt: maxAttempts })
+        return
+      }
       setPlayerMessage(`${reason} Tentando recuperar a transmissão…`)
-      setAttemptState((current) => {
-        const currentAttempt = current.channelId === channel.id ? current.attempt : 0
-        if (currentAttempt + 1 >= maxAttempts) {
-          setPlayerMessage('Não foi possível recuperar este canal. Confira a origem ou tente novamente manualmente.')
-          return { channelId: channel.id, attempt: maxAttempts }
-        }
-        return { channelId: channel.id, attempt: currentAttempt + 1 }
-      })
+      setAttemptState({ channelId: channel.id, attempt: nextAttempt })
     }
     const armWatchdog = () => {
       if (watchdog) clearTimeout(watchdog)
