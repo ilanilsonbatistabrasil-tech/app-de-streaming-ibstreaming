@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import { CalendarDays, CirclePlay, Radio, Tv } from 'lucide-react'
 
-type Channel = { id: string; name: string; kids: boolean; stream_url: string | null }
+type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; backup_stream_url: string | null }
 type Schedule = { channel_id: string; slot: number; program: string }
 
 export function TvGuide({ channels, schedule, onPlayChannel }: { channels: Channel[]; schedule: Schedule[]; onPlayChannel: (channel: Channel) => void }) {
