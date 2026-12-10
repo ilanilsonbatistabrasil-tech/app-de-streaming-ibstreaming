@@ -12,7 +12,7 @@ const highlights = [
   {
     title: 'Séries',
     subtitle: 'Uma história puxa a outra',
-    image: '/images/series.png',
+    image: 'publicimagesséries.png.jpg',
   },
   {
     title: 'Animes',
