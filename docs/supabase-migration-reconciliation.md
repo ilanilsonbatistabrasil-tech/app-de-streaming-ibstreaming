@@ -94,3 +94,53 @@ Links de auditoria:
 A versão final documenta a constraint de status, índice parcial de assinaturas ativas, claim atômico de webhook e funções de reconciliação de entitlement, com execução restrita a `service_role`. O arquivo está em `main`, não na branch Preview. Sua localização histórica foi confirmada; isso não autoriza copiá-lo ou aplicá-lo novamente. O registro de produção `20261207020713` foi comparado com o estado atual e com essa fonte, mas a equivalência exata de todo o SQL aplicado ainda requer prova independente.
 
 **Resultado atualizado:** a fonte de hardening foi recuperada do histórico Git, mas as oito migrations listadas como sem fonte na tabela principal continuam sem fonte original identificada. Nenhuma migration foi aplicada ou alterada nesta etapa.
+
+
+## Segunda rodada de recuperação e inventário do schema — 2026-12-10
+
+### Busca por fontes históricas
+
+Foram feitas buscas adicionais no histórico de commits, código indexado, branches e pull requests do repositório para os oito nomes sem arquivo original:
+
+- `tighten_public_table_privileges`
+- `optimize_rls_and_foreign_key_indexes`
+- `restore_admin_catalog_table_access`
+- `admin_delete_streaming_service`
+- `ibstreaming_single_premium_plan`
+- `remove_legacy_mercadopago_tables`
+- `grant_service_role_select_accounts`
+- `grant_service_role_select_plans`
+
+Nenhum commit/arquivo contendo o SQL original desses oito nomes foi localizado nesta rodada. A função `delete_streaming_service_admin(bigint)` foi confirmada no catálogo atual do banco, mas isso não recupera o arquivo SQL original. A busca também confirmou que o hardening de produção do Mercado Pago está no histórico Git de `main`; não foi copiado para esta branch.
+
+### Inventário somente leitura do schema atual
+
+Consulta ao catálogo PostgreSQL de produção retornou:
+
+| Objeto | Quantidade / estado |
+|---|---:|
+| Tabelas públicas | 16 |
+| Tabelas com RLS habilitado | 16 de 16 |
+| Tabelas com FORCE ROW LEVEL SECURITY | 0 |
+| Políticas RLS públicas | 18 |
+| Índices | 35 |
+| Constraints | 57 |
+| Triggers | 2 |
+| Funções no schema public | 18 |
+| Funções SECURITY DEFINER no schema public | 17 |
+
+As duas triggers encontradas são `accounts_prevent_client_plan_change` e `profiles_limit`. A função `prevent_client_plan_change()` impede que o cliente altere diretamente `plan_id`; as políticas de conta limitam leitura/atualização ao próprio usuário ou ao administrador, conforme a política correspondente. As funções críticas de cobrança e webhook permanecem separadas do acesso direto do cliente e têm execução controlada por privilégios já conferidos anteriormente.
+
+A consulta de grants identificou privilégios de tabela para `authenticated` em várias tabelas, mas a autorização efetiva também depende das políticas RLS. Não se deve remover grants ou mudar policies em lote sem mapear chamadas do frontend e endpoints server-side. O inventário não é uma exportação integral de DDL nem substitui backup/snapshot.
+
+### Classificação desta rodada
+
+- **Confirmado no estado atual:** RLS habilitado nas 16 tabelas públicas; 18 policies, 35 índices, 57 constraints, 2 triggers; funções e grants consultados no catálogo.
+- **Parcial:** propósitos de algumas migrations podem ser associados ao estado atual (ex.: função de exclusão de serviço, plano Premium único, grants SELECT de `service_role`), mas o SQL original não foi recuperado.
+- **Sem evidência histórica:** os oito arquivos-fonte acima continuam ausentes; não foram reconstruídos por inferência.
+
+### Próximo bloqueio para baseline
+
+Ainda não é seguro criar uma baseline executável: faltam os oito SQL originais e uma exportação/backup consistente do schema completo, incluindo definições de funções, políticas, grants, extensões e objetos fora de `public`. O inventário acima é somente leitura e serve como mapa de validação, não como baseline de restauração.
+
+Nenhuma migration, grant, policy, função, tabela, índice ou dado foi alterado nesta rodada. Nenhuma branch de banco Supabase foi criada; o projeto continua sem branch de desenvolvimento isolada identificada.
