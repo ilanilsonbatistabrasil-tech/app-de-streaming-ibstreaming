@@ -91,13 +91,29 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
   const attemptIndex = attemptState.channelId === channel.id ? attemptState.attempt : 0
   const source = channel.stream_url
   const backupSource = channel.backup_stream_url
-  const sources = [source, backupSource].filter((item, index, all): item is string => Boolean(item) && all.indexOf(item) === index)
+  // Páginas HTTPS não podem reproduzir com segurança uma origem HTTP externa:
+  // o navegador bloqueia mixed content. Não reescrevemos HTTP para HTTPS,
+  // pois isso não torna a origem segura nem garante que ela ofereça TLS.
+  const sources = [source, backupSource].filter((item, index, all): item is string => {
+    if (!item || all.indexOf(item) !== index) return false
+    try {
+      return new URL(item).protocol === 'https:'
+    } catch {
+      return false
+    }
+  })
   const activeSource = sources[Math.min(Math.floor(attemptIndex / 2), Math.max(0, sources.length - 1))] ?? null
   const officialEmbed = isOfficialEmbedUrl(source)
 
   useEffect(() => {
     const video = videoRef.current
-    if (!video || !activeSource || officialEmbed) return
+    if (!video || officialEmbed) return
+    if (!activeSource) {
+      setPlayerMessage(source
+        ? 'Esta transmissão não possui uma origem HTTPS válida. O navegador bloqueia fontes HTTP em páginas seguras; é necessário cadastrar uma URL HTTPS autorizada.'
+        : 'Este canal ainda não possui uma URL de transmissão cadastrada.')
+      return
+    }
     const activeVideo = video
 
     let cancelled = false
