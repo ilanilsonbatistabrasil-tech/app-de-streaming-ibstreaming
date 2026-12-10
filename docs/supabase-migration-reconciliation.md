@@ -80,3 +80,17 @@ Na leitura dos diretórios de migrations:
 ## Limites desta execução
 
 Este commit contém apenas documentação de auditoria na branch Preview. Não altera `main`, não promove nem implanta em produção e não aplica migrations. O push na branch pode disparar automaticamente um build/deployment Preview no Vercel; esse build foi verificado separadamente. O banco Supabase não foi modificado.
+
+
+## Recuperação adicional de fonte histórica — 2026-12-10
+
+Foi localizado no histórico GitHub o commit `6db377d815a051000d047ae9646987ddba59039f`, que adicionou o arquivo completo `supabase/migrations/20261206220000_harden_mercadopago_production_billing.sql` (142 linhas). O commit anterior `58ad734dd98b30eb22b03c23004be1da2b0d5ae8` contém a versão inicial de 107 linhas; o commit de sequência corrigida contém a versão expandida de 142 linhas. O commit `23cae35efbeffa48d3cde602272d012a53c4b803` removeu a versão de nome/ordem antiga.
+
+Links de auditoria:
+- [Versão final de 142 linhas](https://github.com/ilanilsonbatistabrasil-tech/app-de-streaming-ibstreaming/commit/6db377d815a051000d047ae9646987ddba59039f)
+- [Versão inicial de 107 linhas](https://github.com/ilanilsonbatistabrasil-tech/app-de-streaming-ibstreaming/commit/58ad734dd98b30eb22b03c23004be1da2b0d5ae8)
+- [Remoção da versão antiga](https://github.com/ilanilsonbatistabrasil-tech/app-de-streaming-ibstreaming/commit/23cae35efbeffa48d3cde602272d012a53c4b803)
+
+A versão final documenta a constraint de status, índice parcial de assinaturas ativas, claim atômico de webhook e funções de reconciliação de entitlement, com execução restrita a `service_role`. O arquivo está em `main`, não na branch Preview. Sua localização histórica foi confirmada; isso não autoriza copiá-lo ou aplicá-lo novamente. O registro de produção `20261207020713` foi comparado com o estado atual e com essa fonte, mas a equivalência exata de todo o SQL aplicado ainda requer prova independente.
+
+**Resultado atualizado:** a fonte de hardening foi recuperada do histórico Git, mas as oito migrations listadas como sem fonte na tabela principal continuam sem fonte original identificada. Nenhuma migration foi aplicada ou alterada nesta etapa.
