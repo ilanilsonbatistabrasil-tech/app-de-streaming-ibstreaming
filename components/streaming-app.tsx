@@ -218,9 +218,23 @@ export function StreamingApp() {
     return data ?? []
   })
   const { data: channels = [] } = useSWR<Channel[]>(userId && hasPremiumAccess ? ['channels', userId] : null, async () => {
-    const { data, error } = await supabase.from('channels').select('id,name,kids,stream_url,backup_stream_url').order('name')
-    if (error) throw error
-    return data ?? []
+    // O PostgREST aplica um limite por resposta (frequentemente 1.000 linhas).
+    // Buscar em páginas evita que a grade ao vivo mostre apenas o primeiro lote.
+    const pageSize = 1000
+    const allChannels: Channel[] = []
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('channels')
+        .select('id,name,kids,stream_url,backup_stream_url')
+        .order('name', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1)
+      if (error) throw error
+      const page = data ?? []
+      allChannels.push(...page)
+      if (page.length < pageSize) break
+    }
+    return allChannels
   })
   const { data: schedule = [] } = useSWR<Schedule[]>(userId && hasPremiumAccess ? ['channel-schedule', userId] : null, async () => {
     const { data, error } = await supabase.from('channel_schedule').select('channel_id,slot,program').order('slot')
