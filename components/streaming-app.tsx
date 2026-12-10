@@ -7,12 +7,14 @@ import type { User } from '@supabase/supabase-js'
 import { Bookmark, Check, ChevronDown, CircleHelp, Clapperboard, Film, LogOut, Menu, Play, Radio, Search, Shield, Sparkles, UserRound, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { AuthScreen } from './auth-screen'
+import { PublicLanding } from './public-landing'
 import { ProfilePicker } from './profile-picker'
 import { TitleCard, type TitleRecord } from './title-card'
 import { TvGuide } from './tv-guide'
 import { AdminPanel } from './admin-panel'
 import { PlayerDialog } from './player-dialog'
 import { StreamingServicesCatalog } from './streaming-services'
+import { PremiumSubscriptionCard } from './premium-subscription-card'
 
 const supabase = createClient()
 type Profile = { id: string; name: string; kids: boolean }
@@ -170,6 +172,7 @@ function EmptyState({ title, description }: { title: string; description: string
 
 export function StreamingApp() {
   const [view, setView] = useState<View>('inicio')
+  const [showLogin, setShowLogin] = useState(false)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileReady, setProfileReady] = useState(false)
   const [streamResult, setStreamResult] = useState<StreamResult | null>(null)
@@ -289,7 +292,7 @@ export function StreamingApp() {
   }
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    const { data } = supabase.auth.onAuthStateChange((event: string) => {
       console.info('[IBStreaming login] Evento Supabase Auth:', event)
       window.setTimeout(() => refreshUser(), 0)
     })
@@ -442,8 +445,8 @@ export function StreamingApp() {
   }
 
   if (authError) return <AuthScreen onAuthenticated={() => refreshUser()} />
-  if (authLoading && user === undefined) return <main className="grid min-h-screen place-items-center bg-[#080a0c]"><div className="flex items-center gap-3 text-sm text-white/55"><span className="size-4 animate-spin rounded-full border-2 border-white/15 border-t-[#e6b85c]" />Preparando sua sessão…</div></main>
-  if (!user) return <AuthScreen onAuthenticated={() => refreshUser()} />
+  if (authLoading && user === undefined) return <PublicLanding onLogin={() => setShowLogin(true)} />
+  if (!user) return showLogin ? <AuthScreen onAuthenticated={() => refreshUser()} /> : <PublicLanding onLogin={() => setShowLogin(true)} />
   if (!profileReady) return <main className="grid min-h-screen place-items-center bg-[#080a0c]"><div className="flex items-center gap-3 text-sm text-white/55"><span className="size-4 animate-spin rounded-full border-2 border-white/15 border-t-[#e6b85c]" />Carregando seus perfis…</div></main>
   if (!profile) return <ProfilePicker profiles={profiles} onCreated={() => refreshProfiles()} onSelect={(selected) => { window.localStorage.setItem(`ibstreaming-profile:${userId}`, selected.id); setProfile(selected); window.localStorage.setItem(`ibstreaming-view:${userId}:${selected.id}`, 'inicio'); setView('inicio') }} />
 
@@ -486,6 +489,7 @@ export function StreamingApp() {
           <div className="max-w-xl"><p className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.22em] text-[#e6b85c]"><Sparkles size={14} />IBStreaming apresenta</p><h1 className="max-w-[540px] text-4xl font-semibold leading-[1.04] tracking-[-.04em] text-white sm:text-5xl lg:text-[62px]">Uma boa história muda tudo.</h1><p className="mt-4 max-w-md text-sm leading-6 text-white/65 sm:text-base">Descubra filmes, séries, animes e documentários feitos para o seu próximo momento inesquecível.</p><div className="mt-7 flex flex-wrap gap-3"><button type="button" onClick={() => document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#e6b85c] px-5 text-sm font-semibold text-[#16130b] transition hover:bg-[#f0ca76]"><Play size={16} fill="currentColor" />Explorar catálogo</button><button type="button" onClick={() => changeView('ao-vivo')} className="inline-flex h-11 items-center gap-2 rounded-lg border border-white/20 bg-black/20 px-4 text-sm font-medium text-white/90 backdrop-blur transition hover:bg-white/10"><Radio size={15} />TV ao vivo</button></div></div>
         </div>
       </section>}
+      {account && account.role !== 'admin' && <PremiumSubscriptionCard active={account.plan_id === 'premium'} />}
       <div className="mx-auto max-w-[1600px] px-5 pt-7 sm:px-8 lg:px-12"><StreamingServicesCatalog catalog={platformCatalog} savedIds={savedIds} progressById={progressById} onPlay={playTitle} onToggleList={toggleSaved} /></div>
       <section id="catalogo" className="mx-auto max-w-[1600px] px-5 pb-16 pt-7 sm:px-8 lg:px-12">
         {!query && !type && continueTitles.length > 0 && <div className="mb-10"><SectionHeading eyebrow="Continue de onde parou" title="Retomar reprodução" />{renderCards(continueTitles, true)}</div>}

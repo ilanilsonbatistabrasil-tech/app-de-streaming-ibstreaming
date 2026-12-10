@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" role="img" aria-label="Paisagem original em estilo anime ao entardecer no Japão">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#101b43"/><stop offset=".48" stop-color="#713b78"/><stop offset="1" stop-color="#f58b63"/></linearGradient>
+ <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff0bb"/><stop offset="1" stop-color="#ff9c70"/></linearGradient>
+ <linearGradient id="city" x2="0" y2="1"><stop stop-color="#283052"/><stop offset="1" stop-color="#101625"/></linearGradient>
+ <linearGradient id="water" x2="0" y2="1"><stop stop-color="#e77e78" stop-opacity=".7"/><stop offset="1" stop-color="#111b35"/></linearGradient>
+ <filter id="glow"><feGaussianBlur stdDeviation="22"/></filter>
+</defs>
+<rect width="1200" height="800" fill="url(#sky)"/>
+<circle cx="820" cy="320" r="150" fill="#ffb18a" opacity=".28" filter="url(#glow)"/>
+<circle cx="820" cy="320" r="105" fill="url(#sun)"/>
+<path d="M0 300 Q180 210 340 280 T690 260 T1200 240 V390 H0Z" fill="#f6a08c" opacity=".16"/>
+<path d="M0 430 180 270 300 390 470 220 650 430 830 270 1010 420 1130 300 1200 370 V800 H0Z" fill="#292b59" opacity=".9"/>
+<path d="M0 500 180 350 320 480 500 310 700 500 880 350 1040 490 1200 360 V800 H0Z" fill="#171f40"/>
+<path d="M0 545 Q260 500 470 550 T900 530 T1200 550 V800 H0Z" fill="url(#water)"/>
+<g fill="#ffd2b0" opacity=".42"><path d="M700 455h250v5H700zM760 480h180v4H760zM790 505h250v3H790zM640 530h430v3H640zM740 565h320v3H740z"/></g>
+<g fill="url(#city)">
+ <path d="M0 480h95v320H0zM70 430h70v370H70zM145 505h105v295H145zM245 455h82v345h-82zM330 510h120v290H330zM920 485h90v315h-90zM1000 420h80v380h-80zM1080 470h120v330h-120z"/>
+ <path d="M25 480v-70h18v70M1040 420v-58h12v58" fill="#343a68"/>
+</g>
+<g fill="#ffc18d" opacity=".72">
+ <path d="M18 520h10v14H18zM48 520h10v14H48zM92 470h9v13h-9zM174 540h12v14h-12zM210 540h12v14h-12zM270 490h12v15h-12zM365 545h12v15h-12zM405 545h12v15h-12zM950 530h12v14h-12zM980 530h12v14h-12zM1025 470h12v15h-12zM1110 515h12v14h-12zM1150 515h12v14h-12z"/>
+</g>
+<g transform="translate(760 470)">
+ <path d="M0 180V20h18v160M-30 45h78v12h-78M-18 45 9 0l27 45" fill="#11182c"/>
+ <path d="M-45 180h108" stroke="#11182c" stroke-width="12"/>
+</g>
+<g fill="#ffb3a1" opacity=".9">
+ <path d="M160 190q18-30 36 0-18 25-36 0M215 155q15-24 30 0-15 22-30 0M1030 180q18-30 36 0-18 25-36 0M1090 225q13-20 26 0-13 20-26 0"/>
+</g>
+<g transform="translate(535 505)">
+ <path d="M0 165q8-95 55-112 48 17 56 112Z" fill="#11172c"/>
+ <path d="M26 62q-8-48 27-59 40 7 36 59l-14 25H40Z" fill="#141a30"/>
+ <path d="M37 30q18-24 44 0" fill="none" stroke="#f3a18f" stroke-width="5" opacity=".8"/>
+ <path d="M20 165 5 235M90 165l18 70" stroke="#101629" stroke-width="18" stroke-linecap="round"/>
+</g>
+<path d="M0 710q170-65 350 0t360 0 490 0v90H0Z" fill="#0b1226"/>
+<g fill="#f9b5a2" opacity=".75"><circle cx="320" cy="120" r="3"/><circle cx="430" cy="180" r="2"/><circle cx="980" cy="105" r="3"/><circle cx="1080" cy="300" r="2"/><circle cx="150" cy="330" r="2"/></g>
+</svg>
