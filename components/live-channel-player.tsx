@@ -210,7 +210,6 @@ export function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onCl
 
         await activePlayer.load(activeSource)
         if (cancelled) return
-        armWatchdog()
         activePlayer.setTextTrackVisibility(false)
         refreshTracks()
         setPlayerMessage('Transmissão pronta. Clique em reproduzir.')
