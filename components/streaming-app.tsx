@@ -240,8 +240,6 @@ export function StreamingApp() {
   const titleMap = useMemo(() => new Map(platformCatalog.map((item) => [item.id, item])), [platformCatalog])
   const savedTitles = useMemo(() => savedIds.map((id) => titleMap.get(id)).filter((item): item is TitleRecord => Boolean(item) && (!profile?.kids || item!.age <= 10)), [savedIds, titleMap, profile?.kids])
   const continueTitles = useMemo(() => progressRows.filter((row) => row.percent > 0 && row.percent < 100).map((row) => titleMap.get(row.title_id)).filter((item): item is TitleRecord => Boolean(item) && (!profile?.kids || item!.age <= 10)), [progressRows, titleMap, profile?.kids])
-  const homeMovies = useMemo(() => platformCatalog.filter((item) => item.type === 'filme').slice(0, 12), [platformCatalog])
-  const homeSeries = useMemo(() => platformCatalog.filter((item) => item.type === 'serie').slice(0, 12), [platformCatalog])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250)
@@ -482,8 +480,6 @@ export function StreamingApp() {
           <div className="max-w-xl"><p className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.22em] text-[#e6b85c]"><Sparkles size={14} />IBStreaming apresenta</p><h1 className="max-w-[540px] text-4xl font-semibold leading-[1.04] tracking-[-.04em] text-white sm:text-5xl lg:text-[62px]">Uma boa história muda tudo.</h1><p className="mt-4 max-w-md text-sm leading-6 text-white/65 sm:text-base">Descubra filmes, séries, animes e documentários feitos para o seu próximo momento inesquecível.</p><div className="mt-7 flex flex-wrap gap-3"><button type="button" onClick={() => document.getElementById('catalogo')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#e6b85c] px-5 text-sm font-semibold text-[#16130b] transition hover:bg-[#f0ca76]"><Play size={16} fill="currentColor" />Explorar catálogo</button><button type="button" onClick={() => changeView('ao-vivo')} className="inline-flex h-11 items-center gap-2 rounded-lg border border-white/20 bg-black/20 px-4 text-sm font-medium text-white/90 backdrop-blur transition hover:bg-white/10"><Radio size={15} />TV ao vivo</button></div></div>
         </div>
       </section>}
-      {!query && !type && homeMovies.length > 0 && <section className="mx-auto max-w-[1600px] px-5 pt-8 sm:px-8 lg:px-12"><SectionHeading eyebrow="Cinema no IBSTREAMING" title="Filmes para descobrir" trailing={<span className="text-xs text-white/40">{homeMovies.length} títulos</span>} />{renderCards(homeMovies)}</section>}
-      {!query && !type && homeSeries.length > 0 && <section className="mx-auto max-w-[1600px] px-5 pt-8 sm:px-8 lg:px-12"><SectionHeading eyebrow="Histórias que continuam" title="Séries para maratonar" trailing={<span className="text-xs text-white/40">{homeSeries.length} títulos</span>} />{renderCards(homeSeries)}</section>}
       {account && account.role !== 'admin' && <PremiumSubscriptionCard active={account.plan_id === 'premium'} />}
       <div className="mx-auto max-w-[1600px] px-5 pt-7 sm:px-8 lg:px-12"><StreamingServicesCatalog catalog={platformCatalog} profileId={profile.id} savedIds={savedIds} progressById={progressById} onPlay={playTitle} onToggleList={toggleSaved} /></div>
       {!query && !type && <CatalogCollections collections={catalogCollections} />}
