@@ -136,13 +136,22 @@ export function AdminPanel() {
     error: channelsError,
     mutate: refreshChannels,
   } = useSWR<Channel[]>('admin-channels', async () => {
-    const { data, error } = await supabase
-      .from('channels')
-      .select('id,name,kids,stream_url')
-      .order('name')
+    const pageSize = 1000
+    const allChannels: Channel[] = []
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('channels')
+        .select('id,name,kids,stream_url')
+        .order('name')
+        .order('id')
+        .range(from, from + pageSize - 1)
 
-    if (error) throw error
-    return data ?? []
+      if (error) throw error
+      const page = data ?? []
+      allChannels.push(...page)
+      if (page.length < pageSize) break
+    }
+    return allChannels
   })
 
   const {
