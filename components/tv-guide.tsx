@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { CalendarDays, CirclePlay, Radio, Tv } from 'lucide-react'
+import { CalendarDays, Radio, Tv } from 'lucide-react'
 
 type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; categories: string[]; logo_url: string | null; metadata_status: string; category_basis: string }
 type Schedule = { channel_id: string; slot: number; program: string }
@@ -48,6 +48,7 @@ export function TvGuide({ channels, schedule, onPlayChannel }: { channels: Chann
     map.forEach((items) => items.sort((a, b) => a.slot - b.slot))
     return map
   }, [schedule])
+
   const currentHour = new Date().getHours()
   const groupedChannels = useMemo(() => {
     const groups = new Map<string, Channel[]>()
@@ -66,73 +67,7 @@ export function TvGuide({ channels, schedule, onPlayChannel }: { channels: Chann
     <div key={channel.id} className="grid grid-cols-[150px_minmax(0,1fr)] px-4 py-4 sm:grid-cols-[220px_minmax(0,1fr)] sm:px-6">
       <button type="button" onClick={() => onPlayChannel(channel)} className="flex items-center gap-3 self-center text-left">
         <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#22282a] text-[#e6b85c]">
-          <ChannelLogo channel={channel} /> from 'react'
-import { CalendarDays, CirclePlay, Radio, Tv } from 'lucide-react'
-
-type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; categories: string[]; logo_url: string | null; metadata_status: string; category_basis: string }
-type Schedule = { channel_id: string; slot: number; program: string }
-
-const categoryLabels: Record<string, string> = {
-  general: 'Geral',
-  entertainment: 'Entretenimento',
-  movies: 'Filmes',
-  kids: 'Infantil',
-  series: 'Séries',
-  sports: 'Esportes',
-  news: 'Notícias',
-  documentary: 'Documentários',
-  music: 'Música',
-  religious: 'Religiosos',
-  legislative: 'Institucional',
-  lifestyle: 'Estilo de vida',
-  education: 'Educação',
-  weather: 'Clima',
-  business: 'Negócios',
-  comedy: 'Comédia',
-  cooking: 'Culinária',
-  animation: 'Animação',
-  family: 'Família',
-  classic: 'Clássicos',
-  culture: 'Cultura',
-  outdoor: 'Ao ar livre',
-  auto: 'Automóveis',
-  science: 'Ciência',
-  travel: 'Viagem',
-  shop: 'Compras',
-}
-
-function ChannelLogo({ channel }: { channel: Channel }) {
-  const [failed, setFailed] = useState(false)
-  if (!channel.logo_url || failed) return <Tv size={18} />
-  return <img src={channel.logo_url} alt={`Logo ${channel.name}`} loading="lazy" className="size-full object-contain bg-white p-1" onError={() => setFailed(true)} />
-}
-
-export function TvGuide({ channels, schedule, onPlayChannel }: { channels: Channel[]; schedule: Schedule[]; onPlayChannel: (channel: Channel) => void }) {
-  const byChannel = useMemo(() => {
-    const map = new Map<string, Schedule[]>()
-    schedule.forEach((item) => map.set(item.channel_id, [...(map.get(item.channel_id) ?? []), item]))
-    map.forEach((items) => items.sort((a, b) => a.slot - b.slot))
-    return map
-  }, [schedule])
-  const currentHour = new Date().getHours()
-  const groupedChannels = useMemo(() => {
-    const groups = new Map<string, Channel[]>()
-    channels.forEach((channel) => {
-      const category = channel.categories?.[0] || 'other'
-      groups.set(category, [...(groups.get(category) ?? []), channel])
-    })
-    return [...groups.entries()].sort(([a], [b]) => {
-      if (a === 'other') return 1
-      if (b === 'other') return -1
-      return (categoryLabels[a] ?? a).localeCompare(categoryLabels[b] ?? b, 'pt-BR')
-    })
-  }, [channels])
-
-  const renderChannel = (channel: Channel) => (
-    <div key={channel.id} className="grid grid-cols-[150px_minmax(0,1fr)] px-4 py-4 sm:grid-cols-[220px_minmax(0,1fr)] sm:px-6">
-      <button type="button" onClick={() => onPlayChannel(channel)} className="flex items-center gap-3 self-center text-left">
-        <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#22282a] text-[#e6b85c]">
-          {channel.logo_url ? <img src={channel.logo_url} alt={`Logo ${channel.name}`} loading="lazy" className="size-full object-contain bg-white p-1" onError={(event) => { event.currentTarget.style.display = 'none' }} /> : <Tv size={18} />}
+          <ChannelLogo channel={channel} />
         </span>
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold text-white/85">{channel.name}</span>
