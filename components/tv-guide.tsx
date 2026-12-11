@@ -13,14 +13,14 @@ const categoryLabels: Record<string, string> = {
   culture: 'Cultura', outdoor: 'Ao ar livre', auto: 'Automóveis', science: 'Ciência',
   travel: 'Viagem', shop: 'Compras', public: 'Serviços públicos',
 }
-const qualityOrder = ['4K', 'HD', 'SD', 'UHF', 'Padrão']
+const qualityOrder = ['4K', 'HD', 'SD', 'UHF', 'Não identificado']
 
 function qualityFromName(name: string): string {
   if (/(UHD|4K|8K|2160P)/i.test(name)) return '4K'
   if (/(FHD|FULL\s*HD|\bHD\b|1080P|720P)/i.test(name)) return 'HD'
   if (/(\bSD\b|480P|576P)/i.test(name)) return 'SD'
   if (/\bUHF\b/i.test(name)) return 'UHF'
-  return 'Padrão'
+  return 'Não identificado'
 }
 function baseName(name: string): string {
   return name.normalize('NFKC').toLocaleUpperCase('pt-BR')
