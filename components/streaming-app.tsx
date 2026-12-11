@@ -40,18 +40,43 @@ function SectionHeading({ eyebrow, title, trailing }: { eyebrow: string; title: 
   return <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#e6b85c]">{eyebrow}</p><h2 className="mt-1.5 text-xl font-semibold tracking-tight text-white">{title}</h2></div>{trailing}</div>
 }
 
+type HlsAudioTrack = { id: number; name?: string; lang?: string; language?: string; default?: boolean }
+type NativeAudioTrack = { id?: string; label?: string; language?: string; enabled: boolean }
+type NativeAudioTrackList = { length: number; [index: number]: NativeAudioTrack }
 type HlsInstance = {
   loadSource: (url: string) => void
   attachMedia: (media: HTMLVideoElement) => void
-  on: (event: string, callback: (_event: string, data: { fatal?: boolean }) => void) => void
+  on: (event: string, callback: (_event: string, data: { fatal?: boolean; audioTracks?: HlsAudioTrack[] }) => void) => void
+  audioTracks: HlsAudioTrack[]
+  audioTrack: number
   destroy: () => void
 }
 type HlsConstructor = {
   new (config?: { enableWorker?: boolean }): HlsInstance
   isSupported: () => boolean
-  Events: { ERROR: string }
+  Events: { ERROR: string; AUDIO_TRACKS_UPDATED: string }
 }
 type WindowWithHls = Window & { Hls?: HlsConstructor }
+
+function audioLanguageCode(track: { lang?: string; language?: string; name?: string; label?: string }): string {
+  return (track.lang || track.language || '').trim().toLowerCase().replaceAll('_', '-')
+}
+
+function isPortugueseBrazil(track: { lang?: string; language?: string; name?: string; label?: string }): boolean {
+  const language = audioLanguageCode(track)
+  return language === 'pt-br' || language === 'por-br' || language.startsWith('pt-br-')
+}
+
+function isPortuguese(track: { lang?: string; language?: string; name?: string; label?: string }): boolean {
+  const language = audioLanguageCode(track)
+  return language === 'pt' || language === 'por' || language.startsWith('pt-') || language.startsWith('por-')
+}
+
+function preferredPortugueseTrack<T extends { lang?: string; language?: string; name?: string; label?: string }>(tracks: T[]): number {
+  const brazilian = tracks.findIndex(isPortugueseBrazil)
+  if (brazilian >= 0) return brazilian
+  return tracks.findIndex(isPortuguese)
+}
 
 function isOfficialEmbedUrl(source: string | null): boolean {
   if (!source) return false
@@ -79,7 +104,11 @@ function isOfficialEmbedUrl(source: string | null): boolean {
 
 function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const hlsRef = useRef<HlsInstance | null>(null)
   const [playerMessage, setPlayerMessage] = useState('Preparando transmissão…')
+  const [audioTracks, setAudioTracks] = useState<HlsAudioTrack[]>([])
+  const [selectedAudioTrack, setSelectedAudioTrack] = useState(-1)
+  const [nativeAudioAvailable, setNativeAudioAvailable] = useState(false)
 
   const isOfficialEmbed = isOfficialEmbedUrl(channel.stream_url)
 
@@ -90,7 +119,19 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
 
     let hls: HlsInstance | null = null
     let cancelled = false
-    let script: HTMLScriptElement | null = null
+
+    const choosePreferredNativeTrack = () => {
+      const nativeTracks = (video as HTMLVideoElement & { audioTracks?: NativeAudioTrackList }).audioTracks
+      if (!nativeTracks?.length) return
+      const tracks = Array.from({ length: nativeTracks.length }, (_, index) => nativeTracks[index])
+      setNativeAudioAvailable(true)
+      const preferred = preferredPortugueseTrack(tracks)
+      if (preferred >= 0) {
+        tracks.forEach((track, index) => { track.enabled = index === preferred })
+        setSelectedAudioTrack(preferred)
+        setPlayerMessage('Áudio em português selecionado automaticamente.')
+      }
+    }
 
     const startPlayback = () => {
       if (cancelled) return
@@ -98,19 +139,37 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
 
       if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = source
-        setPlayerMessage('Se a transmissão não iniciar, confira se o endereço está ativo e permite reprodução neste site.')
+        video.addEventListener('loadedmetadata', choosePreferredNativeTrack)
+        setPlayerMessage('Procurando uma faixa de áudio em português…')
         void video.play().catch(() => setPlayerMessage('Clique em reproduzir. Se não funcionar, confira o endereço e as permissões da transmissão.'))
         return
       }
 
       if (Hls?.isSupported()) {
         hls = new Hls({ enableWorker: true })
+        hlsRef.current = hls
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_event, data) => {
+          const tracks = data.audioTracks ?? hls?.audioTracks ?? []
+          if (cancelled) return
+          setAudioTracks(tracks)
+          if (tracks.length) {
+            const preferred = preferredPortugueseTrack(tracks)
+            if (preferred >= 0 && hls) {
+              hls.audioTrack = preferred
+              setSelectedAudioTrack(preferred)
+              setPlayerMessage('Áudio em português selecionado automaticamente.')
+            } else {
+              setSelectedAudioTrack(hls?.audioTrack ?? -1)
+              setPlayerMessage('Não foi encontrada faixa em português. Mantendo o áudio original disponível.')
+            }
+          }
+        })
         hls.loadSource(source)
         hls.attachMedia(video)
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (data.fatal) setPlayerMessage('Falha ao carregar o canal. Verifique se a URL HLS está ativa e permite acesso pelo navegador (CORS).')
         })
-        setPlayerMessage('Carregando transmissão HLS…')
+        setPlayerMessage('Carregando transmissão HLS e verificando idiomas de áudio…')
         return
       }
 
@@ -124,7 +183,7 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       existingHlsScript.addEventListener('load', startPlayback, { once: true })
       existingHlsScript.addEventListener('error', () => setPlayerMessage('Não foi possível carregar o módulo de reprodução HLS.'), { once: true })
     } else {
-      script = document.createElement('script')
+      const script = document.createElement('script')
       script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.6.15/dist/hls.min.js'
       script.async = true
       script.dataset.ibHls = 'true'
@@ -137,12 +196,32 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
     return () => {
       cancelled = true
       video.pause()
+      video.removeEventListener('loadedmetadata', choosePreferredNativeTrack)
       video.removeAttribute('src')
       video.load()
       video.onerror = null
       hls?.destroy()
+      hlsRef.current = null
+      setAudioTracks([])
+      setSelectedAudioTrack(-1)
+      setNativeAudioAvailable(false)
     }
   }, [channel.id, channel.stream_url, isOfficialEmbed])
+
+  function changeAudioTrack(value: string) {
+    const index = Number(value)
+    if (!Number.isInteger(index) || index < 0) return
+    if (hlsRef.current) {
+      hlsRef.current.audioTrack = index
+      setSelectedAudioTrack(index)
+      return
+    }
+    const video = videoRef.current
+    const tracks = (video as (HTMLVideoElement & { audioTracks?: NativeAudioTrackList }) | null)?.audioTracks
+    if (!tracks || index >= tracks.length) return
+    for (let i = 0; i < tracks.length; i += 1) tracks[i].enabled = i === index
+    setSelectedAudioTrack(index)
+  }
 
   return (
     <div>
@@ -158,6 +237,16 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       ) : (
         <video ref={videoRef} controls autoPlay playsInline preload="none" className="aspect-video w-full bg-black" />
       )}
+      {!isOfficialEmbed && audioTracks.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-white/[.06] px-5 py-3">
+          <label htmlFor="live-audio-track" className="text-xs font-medium text-white/65">Áudio</label>
+          <select id="live-audio-track" value={selectedAudioTrack >= 0 ? String(selectedAudioTrack) : ''} onChange={(event) => changeAudioTrack(event.target.value)} className="max-w-full rounded-lg border border-white/10 bg-[#191e20] px-3 py-2 text-xs text-white">
+            {audioTracks.map((track, index) => <option key={track.id} value={index}>{track.name || track.lang || track.language || `Faixa ${index + 1}`}{isPortugueseBrazil(track) ? ' · Português (Brasil)' : isPortuguese(track) ? ' · Português' : ''}</option>)}
+          </select>
+          <span className="text-[10px] text-white/35">A seleção automática prioriza Português (Brasil).</span>
+        </div>
+      )}
+      {!isOfficialEmbed && nativeAudioAvailable && <p className="px-5 text-[10px] text-white/35">As faixas de áudio disponíveis são controladas pelo navegador.</p>}
       <p role="status" className="px-5 py-3 text-xs text-white/45">{playerMessage}</p>
       <div className="flex justify-end px-5 pb-4">
         <button type="button" onClick={onClose} className="rounded-lg border border-white/10 px-4 py-2 text-xs text-white/70 hover:bg-white/[.06]">Fechar</button>
