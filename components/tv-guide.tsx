@@ -33,6 +33,7 @@ const categoryLabels: Record<string, string> = {
   science: 'Ciência',
   travel: 'Viagem',
   shop: 'Compras',
+  public: 'Serviços públicos',
 }
 
 function ChannelLogo({ channel }: { channel: Channel }) {
@@ -53,8 +54,8 @@ export function TvGuide({ channels, schedule, onPlayChannel }: { channels: Chann
   const groupedChannels = useMemo(() => {
     const groups = new Map<string, Channel[]>()
     channels.forEach((channel) => {
-      const category = channel.categories?.[0] || 'other'
-      groups.set(category, [...(groups.get(category) ?? []), channel])
+      const categories = channel.categories?.length ? [...new Set(channel.categories)] : ['other']
+      categories.forEach((category) => groups.set(category, [...(groups.get(category) ?? []), channel]))
     })
     return [...groups.entries()].sort(([a], [b]) => {
       if (a === 'other') return 1
@@ -72,7 +73,7 @@ export function TvGuide({ channels, schedule, onPlayChannel }: { channels: Chann
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold text-white/85">{channel.name}</span>
           <span className="mt-1 block text-[10px] text-white/40">{channel.stream_url ? 'Assistir ao vivo' : channel.kids ? 'Infantil' : 'Entretenimento'}</span>
-          {channel.category_basis === 'name_keyword_heuristic' || channel.category_basis === 'source_kids_flag' ? <span className="mt-1 inline-block rounded bg-white/[.06] px-1.5 py-0.5 text-[9px] text-white/40">Categoria sugerida</span> : null}
+          {channel.metadata_status === 'confirmed_unique' ? <span className="mt-1 inline-block rounded bg-white/[.06] px-1.5 py-0.5 text-[9px] text-white/40">Categoria por metadados</span> : channel.categories.length > 0 ? <span className="mt-1 inline-block rounded bg-white/[.06] px-1.5 py-0.5 text-[9px] text-white/40">Categoria sugerida</span> : <span className="mt-1 inline-block rounded bg-white/[.06] px-1.5 py-0.5 text-[9px] text-white/40">A classificar</span>}
         </span>
       </button>
       <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
@@ -85,7 +86,7 @@ export function TvGuide({ channels, schedule, onPlayChannel }: { channels: Chann
   return (
     <section className="mx-auto max-w-[1440px] px-5 pb-20 pt-8 sm:px-8 lg:px-12">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div><p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-[#e6b85c]"><Radio size={14} />Ao vivo</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-white">Guia de programação</h1><p className="mt-2 text-sm text-white/50">Canais organizados por categoria, com logos quando disponíveis.</p></div>
+        <div><p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-[#e6b85c]"><Radio size={14} />Ao vivo</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-white">Guia de programação</h1><p className="mt-2 text-sm text-white/50">Todos os canais disponíveis, separados por categoria; canais sem classificação ficam em Outros para revisão.</p></div>
         <div className="flex items-center gap-2 rounded-full border border-white/10 bg-[#111416] px-3 py-2 text-xs text-white/55"><CalendarDays size={14} />{new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</div>
       </div>
       {channels.length === 0 ? <div className="rounded-2xl border border-dashed border-white/10 px-6 py-16 text-center"><Tv size={28} className="mx-auto text-white/25" /><p className="mt-4 text-sm text-white/55">Nenhum canal está disponível neste momento.</p></div> : <div className="space-y-8">
@@ -95,7 +96,7 @@ export function TvGuide({ channels, schedule, onPlayChannel }: { channels: Chann
           <div className="divide-y divide-white/[.06]">{items.map(renderChannel)}</div>
         </section>)}
       </div>}
-      <p className="mt-4 text-xs leading-5 text-white/35">As categorias sem correspondência confirmada são identificadas como sugestões. A presença de um logo não confirma que a transmissão esteja ativa; selecione o canal para testar a reprodução.</p>
+      <p className="mt-4 text-xs leading-5 text-white/35">Um canal pode aparecer em mais de uma categoria quando os metadados indicam múltiplos gêneros. Categorias sugeridas e canais em Outros ficam identificados para revisão. A presença de um logo não confirma que a transmissão esteja ativa; selecione o canal para testar a reprodução.</p>
     </section>
   )
 }
