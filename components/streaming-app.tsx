@@ -21,7 +21,7 @@ type Profile = { id: string; name: string; kids: boolean }
 type Account = { id: string; name: string; role: string; plan_id: string }
 type SavedRow = { title_id: number; added_at: string }
 type ProgressRow = { title_id: number; percent: number; updated_at: string }
-type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; categories: string[]; logo_url: string | null; metadata_status: string; category_basis: string }
+type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; stream_urls?: string[]; categories: string[]; logo_url: string | null; metadata_status: string; category_basis: string; quality?: string }
 type Schedule = { channel_id: string; slot: number; program: string }
 type View = 'inicio' | 'lista' | 'ao-vivo' | 'admin'
 
@@ -49,12 +49,17 @@ type HlsInstance = {
   on: (event: string, callback: (_event: string, data: { fatal?: boolean; audioTracks?: HlsAudioTrack[] }) => void) => void
   audioTracks: HlsAudioTrack[]
   audioTrack: number
+  levels: Array<{ height?: number; bitrate?: number; name?: string }>
+  currentLevel: number
+  subtitleTracks: Array<{ id: number; name?: string; lang?: string; language?: string }>
+  subtitleTrack: number
+  subtitleDisplay: boolean
   destroy: () => void
 }
 type HlsConstructor = {
   new (config?: { enableWorker?: boolean }): HlsInstance
   isSupported: () => boolean
-  Events: { ERROR: string; AUDIO_TRACKS_UPDATED: string }
+  Events: { ERROR: string; AUDIO_TRACKS_UPDATED: string; LEVELS_UPDATED: string; SUBTITLE_TRACKS_UPDATED: string }
 }
 type WindowWithHls = Window & { Hls?: HlsConstructor }
 
@@ -109,6 +114,11 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
   const [audioTracks, setAudioTracks] = useState<HlsAudioTrack[]>([])
   const [selectedAudioTrack, setSelectedAudioTrack] = useState(-1)
   const [nativeAudioAvailable, setNativeAudioAvailable] = useState(false)
+  const [qualityLevels, setQualityLevels] = useState<Array<{ height?: number; bitrate?: number; name?: string }>>([])
+  const [selectedQuality, setSelectedQuality] = useState(-1)
+  const [subtitleTracks, setSubtitleTracks] = useState<Array<{ id: number; name?: string; lang?: string; language?: string }>>([])
+  const [selectedSubtitleTrack, setSelectedSubtitleTrack] = useState(-1)
+  const [playbackRate, setPlaybackRate] = useState('1')
 
   const isOfficialEmbed = isOfficialEmbedUrl(channel.stream_url)
 
@@ -166,6 +176,13 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
         })
         hls.loadSource(source)
         hls.attachMedia(video)
+        hls.on(Hls.Events.LEVELS_UPDATED, () => {
+          setQualityLevels(hls?.levels ?? [])
+        })
+        hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
+          setSubtitleTracks(hls?.subtitleTracks ?? [])
+          setSelectedSubtitleTrack(hls?.subtitleTrack ?? -1)
+        })
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (data.fatal) setPlayerMessage('Falha ao carregar o canal. Verifique se a URL HLS está ativa e permite acesso pelo navegador (CORS).')
         })
@@ -205,6 +222,10 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       setAudioTracks([])
       setSelectedAudioTrack(-1)
       setNativeAudioAvailable(false)
+      setQualityLevels([])
+      setSelectedQuality(-1)
+      setSubtitleTracks([])
+      setSelectedSubtitleTrack(-1)
     }
   }, [channel.id, channel.stream_url, isOfficialEmbed])
 
@@ -221,6 +242,35 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
     if (!tracks || index >= tracks.length) return
     for (let i = 0; i < tracks.length; i += 1) tracks[i].enabled = i === index
     setSelectedAudioTrack(index)
+  }
+
+  function changeSubtitleTrack(value: string) {
+    const index = Number(value)
+    if (hlsRef.current) {
+      hlsRef.current.subtitleTrack = index
+      hlsRef.current.subtitleDisplay = index >= 0
+      setSelectedSubtitleTrack(index)
+      return
+    }
+    const tracks = videoRef.current?.textTracks
+    if (tracks && index >= -1 && index < tracks.length) {
+      for (let i = 0; i < tracks.length; i += 1) tracks[i].mode = index === i ? 'showing' : 'disabled'
+      setSelectedSubtitleTrack(index)
+    }
+  }
+
+  function changeQuality(value: string) {
+    const level = Number(value)
+    if (!Number.isInteger(level)) return
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = level
+      setSelectedQuality(level)
+    }
+  }
+
+  function changeSpeed(value: string) {
+    setPlaybackRate(value)
+    if (videoRef.current) videoRef.current.playbackRate = Number(value)
   }
 
   return (
@@ -246,6 +296,26 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
           <span className="text-[10px] text-white/35">A seleção automática prioriza Português (Brasil).</span>
         </div>
       )}
+      {!isOfficialEmbed && <div className="flex flex-wrap items-center gap-2 border-t border-white/[.06] px-5 py-3">
+        <label className="flex items-center gap-2 text-[10px] text-white/55">Legendas
+          <select aria-label="Selecionar legendas" value={String(selectedSubtitleTrack)} onChange={(event) => changeSubtitleTrack(event.target.value)} disabled={!subtitleTracks.length && !(videoRef.current?.textTracks.length)} className="rounded-lg border border-white/10 bg-[#191e20] px-2 py-2 text-[10px] text-white disabled:opacity-50">
+            <option value="-1">Desativadas</option>
+            {subtitleTracks.map((track, index) => <option key={track.id} value={index}>{track.name || track.lang || track.language || `Legenda ${index + 1}`}</option>)}
+            {!subtitleTracks.length && Array.from(videoRef.current?.textTracks ?? []).map((track, index) => <option key={index} value={index}>{track.label || track.language || `Legenda ${index + 1}`}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-[10px] text-white/55">Qualidade
+          <select aria-label="Selecionar qualidade" value={String(selectedQuality)} onChange={(event) => changeQuality(event.target.value)} disabled={!qualityLevels.length} className="rounded-lg border border-white/10 bg-[#191e20] px-2 py-2 text-[10px] text-white disabled:opacity-50">
+            <option value="-1">Automática</option>
+            {qualityLevels.map((level, index) => <option key={index} value={index}>{level.name || (level.height ? `${level.height}p` : level.bitrate ? `${Math.round(level.bitrate / 1000)} kbps` : `Nível ${index + 1}`)}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-[10px] text-white/55">Velocidade
+          <select aria-label="Selecionar velocidade" value={playbackRate} onChange={(event) => changeSpeed(event.target.value)} className="rounded-lg border border-white/10 bg-[#191e20] px-2 py-2 text-[10px] text-white">
+            {['0.5','0.75','1','1.25','1.5','1.75','2'].map((rate) => <option key={rate} value={rate}>{rate === '1' ? 'Normal' : `${rate}x`}</option>)}
+          </select>
+        </label>
+      </div>}
       {!isOfficialEmbed && nativeAudioAvailable && <p className="px-5 text-[10px] text-white/35">As faixas de áudio disponíveis são controladas pelo navegador.</p>}
       <p role="status" className="px-5 py-3 text-xs text-white/45">{playerMessage}</p>
       <div className="flex justify-end px-5 pb-4">
