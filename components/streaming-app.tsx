@@ -124,11 +124,24 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
 
   useEffect(() => {
     const video = videoRef.current
-    const source = channel.stream_url
+    const sources = [...new Set((channel.stream_urls?.length ? channel.stream_urls : [channel.stream_url]).filter((url): url is string => Boolean(url)))]
+    const source = sources[0]
     if (!video || !source || isOfficialEmbed) return
 
     let hls: HlsInstance | null = null
     let cancelled = false
+    let sourceIndex = 0
+    const tryNextSource = () => {
+      if (cancelled || sourceIndex >= sources.length - 1) return false
+      sourceIndex += 1
+      setPlayerMessage(`A fonte falhou. Tentando alternativa ${sourceIndex + 1} de ${sources.length}…`)
+      if (hls) hls.loadSource(sources[sourceIndex])
+      else {
+        video.src = sources[sourceIndex]
+        void video.play().catch(() => setPlayerMessage('Fonte alternativa carregada. Clique em reproduzir.'))
+      }
+      return true
+    }
 
     const choosePreferredNativeTrack = () => {
       const nativeTracks = (video as HTMLVideoElement & { audioTracks?: NativeAudioTrackList }).audioTracks
@@ -184,7 +197,7 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
           setSelectedSubtitleTrack(hls?.subtitleTrack ?? -1)
         })
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal) setPlayerMessage('Falha ao carregar o canal. Verifique se a URL HLS está ativa e permite acesso pelo navegador (CORS).')
+          if (data.fatal && !tryNextSource()) setPlayerMessage('Falha ao carregar o canal. Todas as fontes disponíveis falharam ou estão bloqueadas pelo servidor (CORS).')
         })
         setPlayerMessage('Carregando transmissão HLS e verificando idiomas de áudio…')
         return
@@ -209,7 +222,7 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       document.head.appendChild(script)
     }
 
-    video.onerror = () => setPlayerMessage('O navegador não conseguiu abrir esta transmissão. Verifique a URL, o formato e o acesso do servidor.')
+    video.onerror = () => { if (!tryNextSource()) setPlayerMessage('O navegador não conseguiu abrir nenhuma fonte desta transmissão. Verifique URL, formato e acesso do servidor.') }
     return () => {
       cancelled = true
       video.pause()
