@@ -324,9 +324,20 @@ export function StreamingApp() {
     return data ?? []
   })
   const { data: channels = [] } = useSWR<Channel[]>(userId ? 'channels-with-catalog-metadata' : null, async () => {
-    const { data, error } = await supabase.from('channel_catalog_preview').select('id,name,kids,stream_url,categories,logo_url,metadata_status,category_basis').order('name')
-    if (error) throw error
-    return (data ?? []).map((row: { id: string; name: string; kids: boolean; stream_url: string | null; categories: string[] | null; logo_url: string | null; metadata_status: string; category_basis: string }) => ({ ...row, categories: row.categories ?? [] })) as Channel[]
+    const pageSize = 1000
+    const rows: Array<{ id: string; name: string; kids: boolean; stream_url: string | null; categories: string[] | null; logo_url: string | null; metadata_status: string; category_basis: string }> = []
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('channel_catalog_preview')
+        .select('id,name,kids,stream_url,categories,logo_url,metadata_status,category_basis')
+        .order('name')
+        .range(from, from + pageSize - 1)
+      if (error) throw error
+      const page = data ?? []
+      rows.push(...page)
+      if (page.length < pageSize) break
+    }
+    return rows.map((row) => ({ ...row, categories: row.categories ?? [] })) as Channel[]
   })
   const { data: schedule = [] } = useSWR<Schedule[]>(userId ? 'channel-schedule' : null, async () => {
     const { data, error } = await supabase.from('channel_schedule').select('channel_id,slot,program').order('slot')
