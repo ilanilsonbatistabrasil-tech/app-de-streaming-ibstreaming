@@ -21,7 +21,7 @@ type Profile = { id: string; name: string; kids: boolean }
 type Account = { id: string; name: string; role: string; plan_id: string }
 type SavedRow = { title_id: number; added_at: string }
 type ProgressRow = { title_id: number; percent: number; updated_at: string }
-type Channel = { id: string; name: string; kids: boolean; stream_url: string | null }
+type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; categories: string[]; logo_url: string | null; metadata_status: string; category_basis: string }
 type Schedule = { channel_id: string; slot: number; program: string }
 type View = 'inicio' | 'lista' | 'ao-vivo' | 'admin'
 
@@ -234,10 +234,10 @@ export function StreamingApp() {
     if (error) throw error
     return data ?? []
   })
-  const { data: channels = [] } = useSWR<Channel[]>(userId ? 'channels' : null, async () => {
-    const { data, error } = await supabase.from('channels').select('id,name,kids,stream_url').order('name')
+  const { data: channels = [] } = useSWR<Channel[]>(userId ? 'channels-with-catalog-metadata' : null, async () => {
+    const { data, error } = await supabase.from('channel_catalog_preview').select('id,name,kids,stream_url,categories,logo_url,metadata_status,category_basis').order('name')
     if (error) throw error
-    return data ?? []
+    return (data ?? []).map((row) => ({ ...row, categories: row.categories ?? [] })) as Channel[]
   })
   const { data: schedule = [] } = useSWR<Schedule[]>(userId ? 'channel-schedule' : null, async () => {
     const { data, error } = await supabase.from('channel_schedule').select('channel_id,slot,program').order('slot')
