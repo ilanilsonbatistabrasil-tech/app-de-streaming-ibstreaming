@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Radio, Tv, Search, Play, Signal, Sparkles, Clapperboard, Trophy, Baby, Newspaper, Music, BookOpen, Church, GraduationCap, CloudSun, BriefcaseBusiness, Laugh, ChefHat, Palette, Car, Microscope, Plane, ShoppingBag, Landmark, Mountain, Heart, Users, type LucideIcon } from 'lucide-react'
+import { Radio, Tv, Search, Play, Signal, Sparkles, Clapperboard, Trophy, Baby, Newspaper, Music, BookOpen, Church, GraduationCap, CloudSun, BriefcaseBusiness, Laugh, ChefHat, Palette, Car, Microscope, Plane, ShoppingBag, Landmark, Mountain, Heart, Users, ShieldAlert, type LucideIcon } from 'lucide-react'
 
 type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; stream_urls?: string[]; categories: string[]; logo_url: string | null; metadata_status: string; category_basis: string; quality?: string }
 const categoryLabels: Record<string, string> = {
@@ -32,6 +32,11 @@ const categoryLabels: Record<string, string> = {
   travel: 'Viagens & Destinos',
   shop: 'Vitrine & Compras',
   public: 'Serviços & Utilidade Pública',
+  hbo: 'HBO',
+  telecine: 'Telecine',
+  adult: '18+',
+  premier: 'Premier',
+  football_live: 'Futebol ao vivo',
   other: 'Outros canais — classificação pendente',
 }
 const categoryIcons: Record<string, LucideIcon> = {
@@ -41,7 +46,8 @@ const categoryIcons: Record<string, LucideIcon> = {
   education: GraduationCap, weather: CloudSun, business: BriefcaseBusiness,
   comedy: Laugh, cooking: ChefHat, animation: Sparkles, family: Users,
   classic: Clapperboard, culture: Palette, outdoor: Mountain, auto: Car,
-  science: Microscope, travel: Plane, shop: ShoppingBag, public: Landmark, other: Sparkles,
+  science: Microscope, travel: Plane, shop: ShoppingBag, public: Landmark,
+  hbo: Clapperboard, telecine: Clapperboard, adult: ShieldAlert, premier: Trophy, football_live: Trophy, other: Sparkles,
 }
 const qualityOrder = ['4K', 'HD', 'SD', 'UHF', 'Não identificado']
 
@@ -73,10 +79,18 @@ export function TvGuide({ channels, onPlayChannel, selectedChannel, playerConten
   const [search, setSearch] = useState('')
   const grouped = useMemo(() => {
     const categoryMap = new Map<string, Map<string, Channel[]>>()
+    // Seções fixas solicitadas; permanecem visíveis mesmo antes de receber canais.
+    ;['hbo', 'telecine', 'adult', 'premier', 'football_live'].forEach((key) => categoryMap.set(key, new Map()))
     channels.forEach((channel) => {
-      const categories = channel.categories?.length ? [...new Set(channel.categories)] : ['other']
+      const name = channel.name.normalize('NFKC').toLocaleUpperCase('pt-BR')
+      const categories = new Set(channel.categories?.length ? channel.categories : ['other'])
+      if (/\bHBO\b/.test(name)) categories.add('hbo')
+      if (/\bTELECINE\b/.test(name)) categories.add('telecine')
+      if (/\b(18\+|ADULT|ADULTOS|XXX)\b/.test(name)) categories.add('adult')
+      if (/\bPREMIERE?\b/.test(name)) categories.add('premier')
+      if (/(FUTEBOL\s+AO\s+VIVO|JOGO\s+AO\s+VIVO|LIVE\s+FOOTBALL|AO\s+VIVO.*(FUTEBOL|JOGO))/.test(name)) categories.add('football_live')
       const base = baseName(channel.name) || channel.name
-      categories.forEach((category) => {
+      ;[...categories].forEach((category) => {
         if (!categoryMap.has(category)) categoryMap.set(category, new Map())
         const group = categoryMap.get(category)!
         group.set(base, [...(group.get(base) ?? []), channel])
