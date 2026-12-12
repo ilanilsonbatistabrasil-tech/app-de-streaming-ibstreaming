@@ -131,7 +131,7 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
     if (!video || !source || isOfficialEmbed) return
 
     let hls: HlsInstance | null = null
-    let shakaPlayer: { destroy: () => Promise<void> } | null = null
+    let shakaPlayer: { load: (url: string) => Promise<void>; destroy: () => Promise<void> } | null = null
     let cancelled = false
     let sourceIndex = 0
     let recoveryAttempts = 0
