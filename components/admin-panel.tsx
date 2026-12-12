@@ -4,6 +4,7 @@
 import { useState, type FormEvent } from 'react'
 import useSWR from 'swr'
 import {
+  Activity,
   BadgeCheck,
   CalendarClock,
   Clapperboard,
@@ -75,6 +76,105 @@ function normalizeRegions(value: string): string[] {
       .map((item) => item.trim().toUpperCase())
       .filter(Boolean)
   )]
+}
+
+
+type ChannelDiagnostic = {
+  id: string
+  name: string
+  result: 'ok' | 'http_error' | 'mixed_content' | 'cors_or_network' | 'redirect' | 'invalid_url' | 'no_hd' | 'manifest_error'
+  detail: string
+  httpStatus?: number
+  contentType?: string
+  maxHeight?: number
+  checkedAt: string
+}
+
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan')) return true
+  if (host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return true
+  const parts = host.split('.')
+  if (parts.length === 4 && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) {
+    const [a, b] = parts.map(Number)
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224
+  }
+  return false
+}
+
+async function diagnoseChannel(channel: Channel): Promise<ChannelDiagnostic> {
+  const base = { id: channel.id, name: channel.name, checkedAt: new Date().toISOString() }
+  if (!channel.stream_url) return { ...base, result: 'invalid_url', detail: 'Sem URL de transmissão cadastrada.' }
+
+  let url: URL
+  try {
+    url = new URL(channel.stream_url)
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || isPrivateOrLocalHost(url.hostname)) {
+      return { ...base, result: 'invalid_url', detail: 'URL bloqueada pela validação de segurança (protocolo, credenciais ou host local/privado).' }
+    }
+  } catch {
+    return { ...base, result: 'invalid_url', detail: 'URL inválida.' }
+  }
+
+  if (url.protocol === 'http:' && window.location.protocol === 'https:') {
+    return { ...base, result: 'mixed_content', detail: 'HTTP em página HTTPS: o navegador pode bloquear a transmissão por conteúdo misto.' }
+  }
+
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 8000)
+  try {
+    const response = await fetch(url.toString(), {
+      method: 'GET',
+      headers: { Range: 'bytes=0-16383' },
+      mode: 'cors',
+      credentials: 'omit',
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    const contentType = response.headers.get('content-type') ?? ''
+    const status = response.status
+    const reader = response.body?.getReader()
+    let bytes = new Uint8Array()
+    if (reader) {
+      const first = await reader.read()
+      if (first.value) bytes = first.value.slice(0, 16384)
+      await reader.cancel().catch(() => undefined)
+    }
+    const text = new TextDecoder().decode(bytes)
+    const isHls = /\.m3u8(?:$|[?#])/i.test(url.pathname) || /mpegurl/i.test(contentType) || text.startsWith('#EXTM3U')
+    const isDash = /\.mpd(?:$|[?#])/i.test(url.pathname) || /dash\+xml|application\/xml|text\/xml/i.test(contentType) || /^\s*<MPD[\s>]/i.test(text)
+
+    if (response.type === 'opaqueredirect' || status === 0) {
+      return { ...base, result: 'redirect', detail: 'O servidor redirecionou a URL ou não expôs a resposta ao navegador; destino não seguido por segurança.', httpStatus: status, contentType }
+    }
+    if (status === 401 || status === 403) return { ...base, result: 'http_error', detail: 'Servidor respondeu com acesso não autorizado/proibido.', httpStatus: status, contentType }
+    if (status === 404 || status >= 500 || status < 200 || status >= 400) return { ...base, result: 'http_error', detail: `Servidor respondeu HTTP ${status}.`, httpStatus: status, contentType }
+
+    if (isHls) {
+      if (!text.startsWith('#EXTM3U')) return { ...base, result: 'manifest_error', detail: 'Resposta acessível, mas não parece ser um manifesto HLS válido.', httpStatus: status, contentType }
+      const heights = [...text.matchAll(/RESOLUTION=\d+x(\d+)/gi)].map((match) => Number(match[1])).filter(Number.isFinite)
+      const maxHeight = heights.length ? Math.max(...heights) : undefined
+      if (maxHeight && maxHeight < 720) return { ...base, result: 'no_hd', detail: `Manifesto HLS acessível; maior resolução anunciada: ${maxHeight}p (abaixo de HD).`, httpStatus: status, contentType, maxHeight }
+      if (maxHeight) return { ...base, result: 'ok', detail: `Manifesto HLS acessível; variantes anunciadas até ${maxHeight}p. Segmentos e reprodução ainda precisam de teste no player.`, httpStatus: status, contentType, maxHeight }
+      return { ...base, result: 'ok', detail: 'Manifesto HLS acessível, mas sem variantes de qualidade identificadas (pode ser playlist direta).', httpStatus: status, contentType }
+    }
+
+    if (isDash) {
+      if (!/<MPD[\s>]/i.test(text)) return { ...base, result: 'manifest_error', detail: 'Resposta acessível, mas não parece ser um manifesto DASH válido ou o início está além do limite lido.', httpStatus: status, contentType }
+      const heights = [...text.matchAll(/height=["'](\d+)["']/gi)].map((match) => Number(match[1])).filter(Number.isFinite)
+      const maxHeight = heights.length ? Math.max(...heights) : undefined
+      if (maxHeight && maxHeight < 720) return { ...base, result: 'no_hd', detail: `Manifesto DASH acessível; maior resolução anunciada: ${maxHeight}p.`, httpStatus: status, contentType, maxHeight }
+      return { ...base, result: 'ok', detail: maxHeight ? `Manifesto DASH acessível; até ${maxHeight}p anunciado.` : 'Manifesto DASH acessível; resolução não identificada no trecho lido.', httpStatus: status, contentType, maxHeight }
+    }
+
+    return { ...base, result: 'ok', detail: 'Servidor respondeu com sucesso. O formato/codec e a reprodução real precisam ser confirmados no player.', httpStatus: status, contentType }
+  } catch (error) {
+    const aborted = error instanceof DOMException && error.name === 'AbortError'
+    return { ...base, result: 'cors_or_network', detail: aborted ? 'Tempo limite de 8 segundos: servidor lento ou sem resposta.' : 'Falha de rede ou CORS. O navegador não permite distinguir os dois casos com segurança.' }
+  } finally {
+    window.clearTimeout(timeout)
+  }
 }
 
 export function AdminPanel() {
@@ -186,6 +286,10 @@ export function AdminPanel() {
   const [channelStreamUrl, setChannelStreamUrl] = useState('')
   const [channelBusy, setChannelBusy] = useState(false)
   const [channelNotice, setChannelNotice] = useState('')
+  const [diagnosticBusy, setDiagnosticBusy] = useState(false)
+  const [diagnosticOffset, setDiagnosticOffset] = useState(0)
+  const [diagnosticResults, setDiagnosticResults] = useState<ChannelDiagnostic[]>([])
+  const [diagnosticNotice, setDiagnosticNotice] = useState('')
 
   // Programação
   const [scheduleChannelId, setScheduleChannelId] = useState('')
@@ -492,6 +596,34 @@ export function AdminPanel() {
       )
     } finally {
       setChannelBusy(false)
+    }
+  }
+
+
+  async function testNextChannelBatch() {
+    if (diagnosticBusy) return
+    const eligible = channels.filter((channel) => Boolean(channel.stream_url))
+    if (!eligible.length) {
+      setDiagnosticNotice('Não há canais com URL para testar.')
+      return
+    }
+    if (diagnosticOffset >= eligible.length) {
+      setDiagnosticNotice('Todos os canais com URL já passaram pela primeira verificação. Atualize a lista para reiniciar.')
+      return
+    }
+    setDiagnosticBusy(true)
+    setDiagnosticNotice('')
+    const batch = eligible.slice(diagnosticOffset, diagnosticOffset + 10)
+    const batchResults: ChannelDiagnostic[] = []
+    try {
+      for (const channel of batch) {
+        batchResults.push(await diagnoseChannel(channel))
+      }
+      setDiagnosticResults((current) => [...batchResults, ...current].slice(0, 100))
+      setDiagnosticOffset((current) => current + batch.length)
+      setDiagnosticNotice(`Lote concluído: ${batch.length} canais verificados nesta sessão. ${Math.min(diagnosticOffset + batch.length, eligible.length)} de ${eligible.length} canais com URL analisados.`)
+    } finally {
+      setDiagnosticBusy(false)
     }
   }
 
@@ -1138,6 +1270,50 @@ export function AdminPanel() {
               </p>
             )}
           </div>
+        </div>
+
+        {/* Diagnóstico de transmissão — executado no navegador do administrador, sem alterar URLs */}
+        <div className="rounded-2xl border border-white/[.08] bg-[#111416] p-5 sm:p-7 lg:col-span-2">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="grid size-10 place-items-center rounded-xl bg-[#e6b85c]/10 text-[#e6b85c]">
+                <Activity size={19} />
+              </span>
+              <div>
+                <h2 className="font-semibold text-white">Diagnóstico de canais ao vivo</h2>
+                <p className="mt-1 text-xs text-white/45">Teste em lotes pequenos, sem modificar ou excluir os links cadastrados.</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={testNextChannelBatch}
+              disabled={diagnosticBusy || diagnosticOffset >= channels.filter((channel) => Boolean(channel.stream_url)).length}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#e6b85c] px-4 text-xs font-semibold text-[#16130b] disabled:opacity-55"
+            >
+              {diagnosticBusy ? <LoaderCircle size={15} className="animate-spin" /> : <Activity size={15} />}
+              {diagnosticBusy ? 'Testando lote…' : 'Testar próximo lote (10)'}
+            </button>
+          </div>
+          <p className="text-[11px] leading-5 text-white/40">
+            A verificação é feita pelo navegador do administrador com requisições limitadas. CORS e falha de rede podem parecer iguais; resposta positiva do manifesto não garante que todos os segmentos ou codecs reproduzam.
+          </p>
+          {diagnosticNotice && <p role="status" className="mt-3 text-xs text-[#e7c981]">{diagnosticNotice}</p>}
+          {diagnosticResults.length > 0 && (
+            <div className="mt-4 flex flex-col gap-2">
+              {diagnosticResults.map((result, index) => (
+                <div key={result.id + '-' + result.checkedAt + '-' + index} className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-white/[.06] bg-[#0c0f10] px-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium text-white/85">{result.name}</p>
+                    <p className="mt-1 text-[11px] leading-4 text-white/45">{result.detail}</p>
+                    <p className="mt-1 text-[10px] text-white/25">{result.httpStatus ? `HTTP ${result.httpStatus} · ` : ''}{result.contentType || 'tipo não informado'}</p>
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-medium ${result.result === 'ok' ? 'bg-emerald-500/10 text-emerald-300' : result.result === 'no_hd' || result.result === 'mixed_content' ? 'bg-amber-500/10 text-amber-200' : 'bg-red-500/10 text-red-200'}`}>
+                    {result.result === 'ok' ? 'Resposta OK' : result.result === 'no_hd' ? 'Sem HD anunciado' : result.result === 'mixed_content' ? 'HTTP / HTTPS' : result.result === 'cors_or_network' ? 'CORS / Rede' : result.result === 'redirect' ? 'Redirecionamento' : result.result === 'manifest_error' ? 'Manifesto inválido' : result.result === 'invalid_url' ? 'URL inválida' : 'Erro HTTP'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Programação */}
