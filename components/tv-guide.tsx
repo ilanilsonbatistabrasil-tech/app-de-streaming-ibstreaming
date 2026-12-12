@@ -83,7 +83,7 @@ export function TvGuide({ channels, onPlayChannel, selectedChannel, playerConten
     ;['hbo', 'telecine', 'adult', 'premier', 'football_live'].forEach((key) => categoryMap.set(key, new Map()))
     channels.forEach((channel) => {
       const name = channel.name.normalize('NFKC').toLocaleUpperCase('pt-BR')
-      const categories = new Set(channel.categories?.length ? channel.categories : ['other'])
+      const categories = new Set((channel.categories?.length ? channel.categories : ['other']).map((category) => category === 'general' ? 'entertainment' : category))
       if (/\bHBO\b/.test(name)) categories.add('hbo')
       if (/\bTELECINE\b/.test(name)) categories.add('telecine')
       if (/\b(18\+|ADULT|ADULTOS|XXX)\b/.test(name)) categories.add('adult')
