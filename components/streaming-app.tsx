@@ -46,7 +46,9 @@ type NativeAudioTrackList = { length: number; [index: number]: NativeAudioTrack 
 type HlsInstance = {
   loadSource: (url: string) => void
   attachMedia: (media: HTMLVideoElement) => void
-  on: (event: string, callback: (_event: string, data: { fatal?: boolean; audioTracks?: HlsAudioTrack[] }) => void) => void
+  startLoad: () => void
+  recoverMediaError: () => void
+  on: (event: string, callback: (_event: string, data: { fatal?: boolean; type?: string; details?: string; audioTracks?: HlsAudioTrack[] }) => void) => void
   audioTracks: HlsAudioTrack[]
   audioTrack: number
   levels: Array<{ height?: number; bitrate?: number; name?: string }>
@@ -129,8 +131,10 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
     if (!video || !source || isOfficialEmbed) return
 
     let hls: HlsInstance | null = null
+    let shakaPlayer: { destroy: () => Promise<void> } | null = null
     let cancelled = false
     let sourceIndex = 0
+    let recoveryAttempts = 0
     const tryNextSource = () => {
       if (cancelled || sourceIndex >= sources.length - 1) return false
       sourceIndex += 1
@@ -156,9 +160,30 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       }
     }
 
-    const startPlayback = () => {
+    const startPlayback = async () => {
       if (cancelled) return
       const Hls = (window as WindowWithHls).Hls
+
+      // DASH (.mpd) usa o Shaka Player já instalado no projeto.
+      if (/\\.mpd(?:$|[?#])/i.test(source)) {
+        try {
+          const imported = await import('shaka-player') as unknown as {
+            default?: { polyfill: { installAll: () => void }; Player: { new (media: HTMLVideoElement): { load: (url: string) => Promise<void>; destroy: () => Promise<void> } ; isBrowserSupported: () => boolean } }
+          } & { polyfill: { installAll: () => void }; Player: { new (media: HTMLVideoElement): { load: (url: string) => Promise<void>; destroy: () => Promise<void> }; isBrowserSupported: () => boolean } }
+          const shaka = imported.default ?? imported
+          if (cancelled) return
+          shaka.polyfill.installAll()
+          if (!shaka.Player.isBrowserSupported()) throw new Error('Navegador incompatível com DASH.')
+          shakaPlayer = new shaka.Player(video)
+          setPlayerMessage('Carregando transmissão DASH…')
+          await shakaPlayer.load(source)
+          if (!cancelled) setPlayerMessage('Transmissão DASH carregada. Se necessário, clique em reproduzir.')
+        } catch (error) {
+          console.error('[IBStreaming DASH] Falha ao iniciar:', error)
+          if (!cancelled) setPlayerMessage('Não foi possível abrir esta transmissão DASH. Verifique a URL, o CORS e as permissões da fonte.')
+        }
+        return
+      }
 
       if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = source
@@ -197,7 +222,22 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
           setSelectedSubtitleTrack(hls?.subtitleTrack ?? -1)
         })
         hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal && !tryNextSource()) setPlayerMessage('Falha ao carregar o canal. Todas as fontes disponíveis falharam ou estão bloqueadas pelo servidor (CORS).')
+          if (!data.fatal || cancelled) return
+          // Recupera falhas transitórias antes de abandonar a fonte atual.
+          if (data.type === 'networkError' && recoveryAttempts < 2) {
+            recoveryAttempts += 1
+            setPlayerMessage('Instabilidade de rede. Tentando reconectar à transmissão…')
+            hls?.startLoad()
+            return
+          }
+          if (data.type === 'mediaError' && recoveryAttempts < 3) {
+            recoveryAttempts += 1
+            setPlayerMessage('Recuperando o decodificador de vídeo…')
+            hls?.recoverMediaError()
+            return
+          }
+          if (!tryNextSource()) setPlayerMessage('Falha ao carregar o canal. A fonte não respondeu ou está bloqueada por CORS, região ou permissões do servidor.')
+          else recoveryAttempts = 0
         })
         setPlayerMessage('Carregando transmissão HLS e verificando idiomas de áudio…')
         return
@@ -232,6 +272,8 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       video.onerror = null
       hls?.destroy()
       hlsRef.current = null
+      if (shakaPlayer) void shakaPlayer.destroy()
+      shakaPlayer = null
       setAudioTracks([])
       setSelectedAudioTrack(-1)
       setNativeAudioAvailable(false)
@@ -240,7 +282,7 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       setSubtitleTracks([])
       setSelectedSubtitleTrack(-1)
     }
-  }, [channel.id, channel.stream_url, isOfficialEmbed])
+  }, [channel.id, channel.stream_url, channel.stream_urls?.join('|'), isOfficialEmbed])
 
   function changeAudioTrack(value: string) {
     const index = Number(value)
