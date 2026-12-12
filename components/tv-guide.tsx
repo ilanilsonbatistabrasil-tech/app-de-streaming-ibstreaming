@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Radio, Tv, ChevronDown, Search, Play, Signal } from 'lucide-react'
+import { Radio, Tv, Search, Play, Signal, Sparkles, Clapperboard, Trophy, Baby, Newspaper, Music, BookOpen, Church, GraduationCap, CloudSun, BriefcaseBusiness, Laugh, ChefHat, Palette, Car, Microscope, Plane, ShoppingBag, Landmark, Mountain, Heart, Users, type LucideIcon } from 'lucide-react'
 
 type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; stream_urls?: string[]; categories: string[]; logo_url: string | null; metadata_status: string; category_basis: string; quality?: string }
 const categoryLabels: Record<string, string> = {
@@ -34,6 +34,15 @@ const categoryLabels: Record<string, string> = {
   public: 'Serviços & Utilidade Pública',
   other: 'Outros Destaques',
 }
+const categoryIcons: Record<string, LucideIcon> = {
+  general: Sparkles, entertainment: Users, movies: Clapperboard, kids: Baby,
+  series: Tv, sports: Trophy, news: Newspaper, documentary: BookOpen,
+  music: Music, religious: Church, legislative: Landmark, lifestyle: Heart,
+  education: GraduationCap, weather: CloudSun, business: BriefcaseBusiness,
+  comedy: Laugh, cooking: ChefHat, animation: Sparkles, family: Users,
+  classic: Clapperboard, culture: Palette, outdoor: Mountain, auto: Car,
+  science: Microscope, travel: Plane, shop: ShoppingBag, public: Landmark, other: Sparkles,
+}
 const qualityOrder = ['4K', 'HD', 'SD', 'UHF', 'Não identificado']
 
 function qualityFromName(name: string): string {
@@ -60,7 +69,7 @@ export function TvGuide({ channels, onPlayChannel, selectedChannel, playerConten
   selectedChannel: Channel | null
   playerContent: React.ReactNode
 }) {
-  const [expandedCategory, setExpandedCategory] = useState('')
+  const [activeCategory, setActiveCategory] = useState('')
   const [search, setSearch] = useState('')
   const grouped = useMemo(() => {
     const categoryMap = new Map<string, Map<string, Channel[]>>()
@@ -90,34 +99,41 @@ export function TvGuide({ channels, onPlayChannel, selectedChannel, playerConten
       }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
     })).sort((a, b) => (a.category === 'other' ? 1 : b.category === 'other' ? -1 : (categoryLabels[a.category] ?? a.category).localeCompare(categoryLabels[b.category] ?? b.category, 'pt-BR')))
   }, [channels])
-  const filtered = grouped.map((group) => ({ ...group, groups: group.groups.filter((item) => !search || item.name.toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR'))) })).filter((group) => group.groups.length)
+  const selectedCategory = grouped.some((group) => group.category === activeCategory) ? activeCategory : grouped[0]?.category ?? ''
+  const activeGroup = grouped.find((group) => group.category === selectedCategory)
+  const visibleChannels = (activeGroup?.groups ?? []).filter((item) => !search || item.name.toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR')))
   const activeName = selectedChannel ? baseName(selectedChannel.name) : ''
 
   return (
     <section className="mx-auto max-w-[1600px] px-3 pb-12 pt-5 sm:px-5 lg:px-8">
       <div className="mb-4 flex items-center gap-3"><span className="grid size-9 place-items-center rounded-xl bg-[#e6b85c]/10 text-[#e6b85c]"><Radio size={18} /></span><div><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#e6b85c]">IBSTREAMING · AO VIVO</p><h1 className="text-xl font-semibold text-white">Canais ao vivo</h1></div><span className="ml-auto text-xs text-white/40">{channels.length.toLocaleString('pt-BR')} fontes cadastradas</span></div>
-      <div className="grid min-h-[70vh] grid-cols-1 gap-4 lg:grid-cols-[330px_minmax(0,1fr)]">
+
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {grouped.map((group) => {
+          const Icon = categoryIcons[group.category] ?? Sparkles
+          const active = selectedCategory === group.category
+          return <button key={group.category} type="button" onClick={() => { setActiveCategory(group.category); setSearch('') }} aria-pressed={active} className={"group flex min-h-[88px] items-center gap-3 rounded-xl border px-3 py-3 text-left transition duration-200 " + (active ? "border-[#e6b85c]/60 bg-gradient-to-br from-[#e6b85c]/20 to-[#e6b85c]/5 shadow-[0_0_22px_rgba(230,184,92,.08)]" : "border-white/[.08] bg-[#101416] hover:border-[#e6b85c]/35 hover:bg-[#171c1e]")}>
+            <span className={"grid size-10 shrink-0 place-items-center rounded-xl transition " + (active ? "bg-[#e6b85c] text-[#17120a]" : "bg-white/[.06] text-[#e6b85c] group-hover:bg-[#e6b85c]/15")}><Icon size={19} /></span>
+            <span className="min-w-0 flex-1"><span className={"block text-[11px] font-semibold leading-snug " + (active ? "text-[#f4d18b]" : "text-white/85")}>{categoryLabels[group.category] ?? group.category}</span><span className="mt-1 block text-[10px] text-white/35">{group.groups.length} canais</span></span>
+          </button>
+        })}
+      </div>
+      <div className="grid min-h-[65vh] grid-cols-1 gap-4 lg:grid-cols-[330px_minmax(0,1fr)]">
         <aside className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#101416]">
-          <div className="border-b border-white/[.08] p-3"><label className="flex items-center gap-2 rounded-lg border border-white/[.08] bg-[#080b0d] px-3 py-2"><Search size={14} className="text-white/35" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar canal..." className="w-full bg-transparent text-xs text-white outline-none placeholder:text-white/35" /></label><p className="mt-3 text-[10px] font-semibold uppercase tracking-[.15em] text-white/35">Explore por universo</p></div>
-          <div className="max-h-[72vh] overflow-y-auto p-2">
-            {filtered.map((group) => {
-              const open = expandedCategory === group.category
-              const total = group.groups.length
-              return <div key={group.category} className="mb-1">
-                <button type="button" onClick={() => setExpandedCategory(open ? '' : group.category)} aria-expanded={open} className={`flex w-full items-center gap-2 rounded-lg px-3 py-3 text-left transition ${open ? 'bg-[#e6b85c]/10 text-[#f0ca76]' : 'text-white/75 hover:bg-white/[.05]'}`}><ChevronDown size={14} className={open ? '' : '-rotate-90'} /><span className="min-w-0 flex-1 truncate text-[12px] font-semibold tracking-[.01em]">{categoryLabels[group.category] ?? (group.category === 'other' ? 'Outros' : group.category)}</span><span className="text-[10px] text-white/35">{total}</span></button>
-                {open && <div className="ml-3 border-l border-white/[.08] pl-2">
-                  {group.groups.map((item) => <div key={item.name} className="py-1">
-                    <div className="flex items-center gap-2 px-2 py-2"><span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-md bg-[#22282a] text-[#e6b85c]"><ChannelLogo channel={item.variants[0]} /></span><span className="min-w-0 flex-1 truncate text-[11px] font-medium text-white/80">{item.name}</span><span className="text-[9px] text-white/30">{item.variants.length > 1 ? `${item.variants.length} versões` : ''}</span></div>
-                    <div className="flex flex-wrap gap-1.5 pb-2 pl-11">{item.variants.map((variant) => <button key={variant.id} type="button" onClick={() => onPlayChannel(variant)} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-[10px] transition ${selectedChannel?.id === variant.id || (activeName === item.name && selectedChannel?.quality === variant.quality) ? 'border-[#e6b85c]/45 bg-[#e6b85c]/15 text-[#f0ca76]' : 'border-white/[.08] bg-[#171c1e] text-white/55 hover:border-white/20 hover:text-white'}`}><Play size={9} fill="currentColor" />{variant.quality}</button>)}</div>
-                  </div>)}
-                </div>}
-              </div>
-            })}
-            {!filtered.length && <p className="px-3 py-8 text-center text-xs text-white/40">Nenhum canal encontrado.</p>}
+          <div className="border-b border-white/[.08] p-3">
+            <label className="flex items-center gap-2 rounded-lg border border-white/[.08] bg-[#080b0d] px-3 py-2"><Search size={14} className="text-white/35" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar nesta seção..." className="w-full bg-transparent text-xs text-white outline-none placeholder:text-white/35" /></label>
+            <div className="mt-3 flex items-center justify-between gap-2"><div><p className="text-[9px] font-semibold uppercase tracking-[.16em] text-[#e6b85c]">Seção selecionada</p><h2 className="mt-1 text-sm font-semibold text-white">{categoryLabels[selectedCategory] ?? 'Canais'}</h2></div><span className="rounded-full bg-white/[.06] px-2 py-1 text-[10px] text-white/45">{visibleChannels.length}</span></div>
+          </div>
+          <div className="max-h-[68vh] overflow-y-auto p-2">
+            {visibleChannels.map((item) => <div key={item.name} className="mb-2 rounded-lg border border-white/[.05] bg-[#0c1012] p-2">
+              <div className="flex items-center gap-2 px-1 py-1"><span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-md bg-[#22282a] text-[#e6b85c]"><ChannelLogo channel={item.variants[0]} /></span><span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white/85">{item.name}</span><span className="text-[9px] text-white/30">{item.variants.length > 1 ? item.variants.length + ' versões' : ''}</span></div>
+              <div className="flex flex-wrap gap-1.5 pb-1 pl-11">{item.variants.map((variant) => <button key={variant.id} type="button" onClick={() => onPlayChannel(variant)} className={"inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[10px] transition " + (selectedChannel?.id === variant.id || (activeName === item.name && selectedChannel?.quality === variant.quality) ? "border-[#e6b85c]/45 bg-[#e6b85c]/15 text-[#f0ca76]" : "border-white/[.08] bg-[#171c1e] text-white/55 hover:border-white/20 hover:text-white")}><Play size={9} fill="currentColor" />{variant.quality}</button>)}</div>
+            </div>)}
+            {!visibleChannels.length && <p className="px-3 py-8 text-center text-xs text-white/40">Nenhum canal encontrado nesta seção.</p>}
           </div>
         </aside>
         <main className="min-w-0 overflow-hidden rounded-2xl border border-white/[.08] bg-[#101416]">
-          {selectedChannel && playerContent ? <div><div className="flex items-center gap-2 border-b border-white/[.08] px-4 py-3"><Signal size={14} className="text-[#e6b85c]" /><div className="min-w-0"><p className="truncate text-xs font-semibold text-white">{baseName(selectedChannel.name)}</p><p className="text-[10px] text-white/40">Versão {selectedChannel.quality ?? qualityFromName(selectedChannel.name)} · transmissão ao vivo</p></div></div>{playerContent}</div> : <div className="grid min-h-[60vh] place-items-center px-6 text-center"><div><span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white/[.04] text-white/30"><Tv size={25} /></span><h2 className="mt-4 text-sm font-semibold text-white/70">Escolha um canal para assistir</h2><p className="mt-2 max-w-sm text-xs leading-5 text-white/35">Abra uma categoria à esquerda e selecione SD, HD, UHF ou 4K. O player ficará aberto enquanto você escolhe outro canal.</p></div></div>}
+          {selectedChannel && playerContent ? <div><div className="flex items-center gap-2 border-b border-white/[.08] px-4 py-3"><Signal size={14} className="text-[#e6b85c]" /><div className="min-w-0"><p className="truncate text-xs font-semibold text-white">{baseName(selectedChannel.name)}</p><p className="text-[10px] text-white/40">Versão {selectedChannel.quality ?? qualityFromName(selectedChannel.name)} · transmissão ao vivo</p></div></div>{playerContent}</div> : <div className="grid min-h-[60vh] place-items-center px-6 text-center"><div><span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white/[.04] text-white/30"><Tv size={25} /></span><h2 className="mt-4 text-sm font-semibold text-white/70">Escolha um canal para assistir</h2><p className="mt-2 max-w-sm text-xs leading-5 text-white/35">Escolha uma seção nos botões acima e selecione a qualidade do canal. O player ficará aberto enquanto você navega.</p></div></div>}
         </main>
       </div>
     </section>
