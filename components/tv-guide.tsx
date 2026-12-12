@@ -5,34 +5,34 @@ import { Radio, Tv, Search, Play, Signal, Sparkles, Clapperboard, Trophy, Baby, 
 
 type Channel = { id: string; name: string; kids: boolean; stream_url: string | null; stream_urls?: string[]; categories: string[]; logo_url: string | null; metadata_status: string; category_basis: string; quality?: string }
 const categoryLabels: Record<string, string> = {
-  general: 'Seleção Especial',
-  entertainment: 'Universo do Entretenimento',
-  movies: 'Cinemax · Grandes Histórias',
-  kids: 'Mundo Kids',
-  series: 'Séries em Destaque',
-  sports: 'Arena Esportiva',
-  news: 'Central de Notícias',
-  documentary: 'Conhecimento & Descobertas',
+  general: 'Entretenimento',
+  entertainment: 'Entretenimento',
+  movies: 'Filmes',
+  kids: 'Infantil',
+  series: 'Séries',
+  sports: 'Esportes',
+  news: 'Notícias',
+  documentary: 'Documentários',
   music: 'Palco Musical',
-  religious: 'Fé & Inspiração',
+  religious: 'Religiosos',
   legislative: 'Cidadania & Institucional',
   lifestyle: 'Lifestyle & Bem-Estar',
-  education: 'Aprender & Evoluir',
-  weather: 'Clima & Previsão',
+  education: 'Educação',
+  weather: 'Clima',
   business: 'Negócios & Economia',
   comedy: 'Humor & Diversão',
-  cooking: 'Sabores & Gastronomia',
-  animation: 'Animação & Anime',
+  cooking: 'Culinária',
+  animation: 'Animação',
   family: 'Programação para a Família',
   classic: 'Clássicos Atemporais',
-  culture: 'Cultura & Artes',
+  culture: 'Cultura',
   outdoor: 'Aventura ao Ar Livre',
   auto: 'Mundo Automotivo',
   science: 'Ciência & Tecnologia',
   travel: 'Viagens & Destinos',
   shop: 'Vitrine & Compras',
   public: 'Serviços & Utilidade Pública',
-  other: 'Outros Destaques',
+  other: 'Outros canais — classificação pendente',
 }
 const categoryIcons: Record<string, LucideIcon> = {
   general: Sparkles, entertainment: Users, movies: Clapperboard, kids: Baby,
@@ -142,24 +142,7 @@ export function TvGuide({ channels, onPlayChannel, selectedChannel, playerConten
           {selectedChannel && playerContent ? <div><div className="flex items-center gap-2 border-b border-white/[.08] px-4 py-3"><Signal size={14} className="text-[#e6b85c]" /><div className="min-w-0"><p className="truncate text-xs font-semibold text-white">{baseName(selectedChannel.name)}</p><p className="text-[10px] text-white/40">Versão {selectedChannel.quality ?? qualityFromName(selectedChannel.name)} · transmissão ao vivo</p></div></div>{playerContent}</div> : <div className="grid min-h-[60vh] place-items-center px-6 text-center"><div><span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white/[.04] text-white/30"><Tv size={25} /></span><h2 className="mt-4 text-sm font-semibold text-white/70">Escolha um canal para assistir</h2><p className="mt-2 max-w-sm text-xs leading-5 text-white/35">Escolha uma categoria na lateral, selecione um canal e a transmissão aparecerá aqui.</p></div></div>}
         </main>
       </div>
-      <div className="grid min-h-[65vh] grid-cols-1 gap-4 lg:grid-cols-[330px_minmax(0,1fr)]">
-        <aside className="overflow-hidden rounded-2xl border border-white/[.08] bg-[#101416]">
-          <div className="border-b border-white/[.08] p-3">
-            <label className="flex items-center gap-2 rounded-lg border border-white/[.08] bg-[#080b0d] px-3 py-2"><Search size={14} className="text-white/35" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar nesta seção..." className="w-full bg-transparent text-xs text-white outline-none placeholder:text-white/35" /></label>
-            <div className="mt-3 flex items-center justify-between gap-2"><div><p className="text-[9px] font-semibold uppercase tracking-[.16em] text-[#e6b85c]">Seção selecionada</p><h2 className="mt-1 text-sm font-semibold text-white">{categoryLabels[selectedCategory] ?? 'Canais'}</h2></div><span className="rounded-full bg-white/[.06] px-2 py-1 text-[10px] text-white/45">{visibleChannels.length}</span></div>
-          </div>
-          <div className="max-h-[68vh] overflow-y-auto p-2">
-            {visibleChannels.map((item) => <div key={item.name} className="mb-2 rounded-lg border border-white/[.05] bg-[#0c1012] p-2">
-              <div className="flex items-center gap-2 px-1 py-1"><span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-md bg-[#22282a] text-[#e6b85c]"><ChannelLogo channel={item.variants[0]} /></span><span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white/85">{item.name}</span><span className="text-[9px] text-white/30">{item.variants.length > 1 ? item.variants.length + ' versões' : ''}</span></div>
-              <div className="flex flex-wrap gap-1.5 pb-1 pl-11">{item.variants.map((variant) => <button key={variant.id} type="button" onClick={() => onPlayChannel(variant)} className={"inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[10px] transition " + (selectedChannel?.id === variant.id || (activeName === item.name && selectedChannel?.quality === variant.quality) ? "border-[#e6b85c]/45 bg-[#e6b85c]/15 text-[#f0ca76]" : "border-white/[.08] bg-[#171c1e] text-white/55 hover:border-white/20 hover:text-white")}><Play size={9} fill="currentColor" />{variant.quality}</button>)}</div>
-            </div>)}
-            {!visibleChannels.length && <p className="px-3 py-8 text-center text-xs text-white/40">Nenhum canal encontrado nesta seção.</p>}
-          </div>
-        </aside>
-        <main className="min-w-0 overflow-hidden rounded-2xl border border-white/[.08] bg-[#101416]">
-          {selectedChannel && playerContent ? <div><div className="flex items-center gap-2 border-b border-white/[.08] px-4 py-3"><Signal size={14} className="text-[#e6b85c]" /><div className="min-w-0"><p className="truncate text-xs font-semibold text-white">{baseName(selectedChannel.name)}</p><p className="text-[10px] text-white/40">Versão {selectedChannel.quality ?? qualityFromName(selectedChannel.name)} · transmissão ao vivo</p></div></div>{playerContent}</div> : <div className="grid min-h-[60vh] place-items-center px-6 text-center"><div><span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white/[.04] text-white/30"><Tv size={25} /></span><h2 className="mt-4 text-sm font-semibold text-white/70">Escolha um canal para assistir</h2><p className="mt-2 max-w-sm text-xs leading-5 text-white/35">Escolha uma seção nos botões acima e selecione a qualidade do canal. O player ficará aberto enquanto você navega.</p></div></div>}
-        </main>
-      </div>
+
     </section>
   )
 }
