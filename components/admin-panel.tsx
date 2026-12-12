@@ -288,6 +288,7 @@ export function AdminPanel() {
   const [channelNotice, setChannelNotice] = useState('')
   const [diagnosticBusy, setDiagnosticBusy] = useState(false)
   const [diagnosticOffset, setDiagnosticOffset] = useState(0)
+  const [diagnosticTotal, setDiagnosticTotal] = useState<number | null>(null)
   const [diagnosticResults, setDiagnosticResults] = useState<ChannelDiagnostic[]>([])
   const [diagnosticNotice, setDiagnosticNotice] = useState('')
 
@@ -602,26 +603,33 @@ export function AdminPanel() {
 
   async function testNextChannelBatch() {
     if (diagnosticBusy) return
-    const eligible = channels.filter((channel) => Boolean(channel.stream_url))
-    if (!eligible.length) {
-      setDiagnosticNotice('Não há canais com URL para testar.')
-      return
-    }
-    if (diagnosticOffset >= eligible.length) {
-      setDiagnosticNotice('Todos os canais com URL já passaram pela primeira verificação. Atualize a lista para reiniciar.')
-      return
-    }
     setDiagnosticBusy(true)
     setDiagnosticNotice('')
-    const batch = eligible.slice(diagnosticOffset, diagnosticOffset + 10)
-    const batchResults: ChannelDiagnostic[] = []
     try {
-      for (const channel of batch) {
-        batchResults.push(await diagnoseChannel(channel))
+      // Busca diretamente no banco por páginas de 10; não depende do limite
+      // padrão de linhas do Supabase nem da lista usada no formulário.
+      const { data: batch = [], count, error } = await supabase
+        .from('channels')
+        .select('id,name,kids,stream_url', { count: 'exact' })
+        .not('stream_url', 'is', null)
+        .neq('stream_url', '')
+        .order('name')
+        .range(diagnosticOffset, diagnosticOffset + 9)
+      if (error) throw error
+      const total = count ?? diagnosticOffset + batch.length
+      setDiagnosticTotal(total)
+      if (!batch.length) {
+        setDiagnosticNotice('Não há mais canais com URL para testar.')
+        return
       }
+      const batchResults: ChannelDiagnostic[] = []
+      for (const channel of batch) batchResults.push(await diagnoseChannel(channel))
       setDiagnosticResults((current) => [...batchResults, ...current].slice(0, 100))
       setDiagnosticOffset((current) => current + batch.length)
-      setDiagnosticNotice(`Lote concluído: ${batch.length} canais verificados nesta sessão. ${Math.min(diagnosticOffset + batch.length, eligible.length)} de ${eligible.length} canais com URL analisados.`)
+      setDiagnosticNotice(`Lote concluído: ${batch.length} canais verificados. ${Math.min(diagnosticOffset + batch.length, total)} de ${total} canais com URL analisados.`)
+    } catch (error) {
+      console.error('Falha no diagnóstico de canais:', error)
+      setDiagnosticNotice('Não foi possível buscar o próximo lote. Verifique sua sessão administrativa e as permissões do Supabase.')
     } finally {
       setDiagnosticBusy(false)
     }
@@ -1287,7 +1295,7 @@ export function AdminPanel() {
             <button
               type="button"
               onClick={testNextChannelBatch}
-              disabled={diagnosticBusy || diagnosticOffset >= channels.filter((channel) => Boolean(channel.stream_url)).length}
+              disabled={diagnosticBusy || (diagnosticTotal !== null && diagnosticOffset >= diagnosticTotal)}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#e6b85c] px-4 text-xs font-semibold text-[#16130b] disabled:opacity-55"
             >
               {diagnosticBusy ? <LoaderCircle size={15} className="animate-spin" /> : <Activity size={15} />}
