@@ -140,7 +140,12 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       sourceIndex += 1
       setPlayerMessage(`A fonte falhou. Tentando alternativa ${sourceIndex + 1} de ${sources.length}…`)
       if (hls) hls.loadSource(sources[sourceIndex])
-      else {
+      else if (shakaPlayer) {
+        void shakaPlayer.load(sources[sourceIndex]).catch((error) => {
+          console.error('[IBStreaming DASH] Fonte alternativa falhou:', error)
+          if (!tryNextSource()) setPlayerMessage('Nenhuma fonte alternativa desta transmissão pôde ser carregada.')
+        })
+      } else {
         video.src = sources[sourceIndex]
         void video.play().catch(() => setPlayerMessage('Fonte alternativa carregada. Clique em reproduzir.'))
       }
@@ -165,7 +170,7 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
       const Hls = (window as WindowWithHls).Hls
 
       // DASH (.mpd) usa o Shaka Player já instalado no projeto.
-      if (/\\.mpd(?:$|[?#])/i.test(source)) {
+      if (/\.mpd(?:$|[?#])/i.test(source)) {
         try {
           const imported = await import('shaka-player') as unknown as {
             default?: { polyfill: { installAll: () => void }; Player: { new (media: HTMLVideoElement): { load: (url: string) => Promise<void>; destroy: () => Promise<void> } ; isBrowserSupported: () => boolean } }
@@ -182,14 +187,6 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
           console.error('[IBStreaming DASH] Falha ao iniciar:', error)
           if (!cancelled) setPlayerMessage('Não foi possível abrir esta transmissão DASH. Verifique a URL, o CORS e as permissões da fonte.')
         }
-        return
-      }
-
-      if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = source
-        video.addEventListener('loadedmetadata', choosePreferredNativeTrack)
-        setPlayerMessage('Procurando uma faixa de áudio em português…')
-        void video.play().catch(() => setPlayerMessage('Clique em reproduzir. Se não funcionar, confira o endereço e as permissões da transmissão.'))
         return
       }
 
@@ -240,6 +237,14 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
           else recoveryAttempts = 0
         })
         setPlayerMessage('Carregando transmissão HLS e verificando idiomas de áudio…')
+        return
+      }
+
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = source
+        video.addEventListener('loadedmetadata', choosePreferredNativeTrack)
+        setPlayerMessage('Reproduzindo HLS nativo. A seleção manual de qualidade depende dos recursos do navegador.')
+        void video.play().catch(() => setPlayerMessage('Clique em reproduzir. Se não funcionar, confira o endereço e as permissões da transmissão.'))
         return
       }
 
