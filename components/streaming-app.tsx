@@ -185,7 +185,10 @@ function LiveChannelPlayer({ channel, onClose }: { channel: Channel; onClose: ()
           if (!cancelled) setPlayerMessage('Transmissão DASH carregada. Se necessário, clique em reproduzir.')
         } catch (error) {
           console.error('[IBStreaming DASH] Falha ao iniciar:', error)
-          if (!cancelled) setPlayerMessage('Não foi possível abrir esta transmissão DASH. Verifique a URL, o CORS e as permissões da fonte.')
+          // Se o manifesto DASH falhar, tenta a próxima fonte cadastrada
+          // usando o mesmo Shaka Player antes de encerrar a reprodução.
+          if (!cancelled && shakaPlayer && tryNextSource()) return
+          if (!cancelled) setPlayerMessage('Não foi possível abrir esta transmissão DASH. A fonte pode estar indisponível, bloqueada por CORS/região ou sem permissões.')
         }
         return
       }
