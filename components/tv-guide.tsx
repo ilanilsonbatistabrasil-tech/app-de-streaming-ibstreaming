@@ -32,6 +32,7 @@ const categoryLabels: Record<string, string> = {
   travel: 'Viagens & Destinos',
   shop: 'Vitrine & Compras',
   public: 'Serviços & Utilidade Pública',
+  ib_tv_streaming: 'IB TV Streaming',
   hbo: 'HBO',
   telecine: 'Telecine',
   adult: '18+',
@@ -47,7 +48,7 @@ const categoryIcons: Record<string, LucideIcon> = {
   comedy: Laugh, cooking: ChefHat, animation: Sparkles, family: Users,
   classic: Clapperboard, culture: Palette, outdoor: Mountain, auto: Car,
   science: Microscope, travel: Plane, shop: ShoppingBag, public: Landmark,
-  hbo: Clapperboard, telecine: Clapperboard, adult: ShieldAlert, premier: Trophy, football_live: Trophy, other: Sparkles,
+  ib_tv_streaming: Tv, hbo: Clapperboard, telecine: Clapperboard, adult: ShieldAlert, premier: Trophy, football_live: Trophy, other: Sparkles,
 }
 const qualityOrder = ['4K', 'HD', 'SD', 'UHF', 'Não identificado']
 
@@ -60,6 +61,7 @@ function qualityFromName(name: string): string {
 }
 function baseName(name: string): string {
   return name.normalize('NFKC').toLocaleUpperCase('pt-BR')
+    .replace(/\bPLUTO\s*TV\b/g, 'IB TV')
     .replace(/\s*[([]?\s*(SD|HD|FHD|FULL\s*HD|UHD|4K|8K|UHF|\d{3,4}P)\s*[)\]]?\s*$/i, '')
     .replace(/\s+/g, ' ').trim()
 }
@@ -84,6 +86,7 @@ export function TvGuide({ channels, onPlayChannel, selectedChannel, playerConten
     channels.forEach((channel) => {
       const name = channel.name.normalize('NFKC').toLocaleUpperCase('pt-BR')
       const categories = new Set((channel.categories?.length ? channel.categories : ['other']).map((category) => category === 'general' ? 'entertainment' : category))
+      if (/\bPLUTO\s*TV\b/.test(name)) categories.add('ib_tv_streaming')
       if (/\bHBO\b/.test(name)) categories.add('hbo')
       if (/\bTELECINE\b/.test(name)) categories.add('telecine')
       if (/\b(18\+|ADULT|ADULTOS|XXX)\b/.test(name)) categories.add('adult')
